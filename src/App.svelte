@@ -35,8 +35,10 @@
 
   import { downloadToastPreview } from "./lib/downloadToast";
   import { browserProfileNamespace, retainedTrackingExceptions } from "./lib/browserPrivacy";
-  import { ownValue, setOwnValue, copyOwnEntry, downloadOverride } from "./lib/settingsMaps";
-
+  import { ownValue, setOwnValue, copyOwnEntry, downloadOverride, downloadDirectoryLabel } from "./lib/settingsMaps";
+  import { describeListStatus, resolveEffectiveAdblock, splitSiteInput, toggleListId, withServiceAdblockPatch, type ServiceAdblockOverride, type ServiceAdblockPatch } from "./lib/adblock";
+  import { resolveEffectiveSpellcheck, withServiceSpellcheckPatch, toggleLanguage, type ServiceSpellcheckOverride, type ServiceSpellcheckPatch } from "./lib/spelling";
+  import tauridiumLogo from "./assets/tauridium.svg";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { ServicePreloadQueue } from "./lib/controllers/servicePreload";
@@ -55,7 +57,89 @@
   function confirmAsk(message: string): Promise<boolean> {
     return ask(message, { title: "Tauridium", kind: "warning" });
   }
-  import { getServices, getWorkspaces, logout, showService, preloadService, reloadInactiveService, closeService, hibernateService, closeServices, hideServices, setServiceFlags, updateService, createService, createCustomWebsiteService, deleteService, clearServiceCache, getServiceIcon, copyServiceIconCache, clearSandbox, listRecipes, getRecipeStorageInfo, saveCustomRecipe, importCustomRecipe, updateWorkspace, deleteWorkspace, getAppSettings, getWindowChrome, getDistributionInfo, setAppSettings, setServiceOrder, setWorkspaceOrder, syncServicesMenu, setSidebarWidth, setPresentationTitles, exportPortableBundle, exportServiceBundle, getAppMetadata, openExternalUrl, reloadTauridium, showServiceToastOverlay, setServiceZoom, setServiceSuspension, toggleDeveloperTools, type MeUser, type Service, type Workspace, type RecipePreview, type RecipeDraft, type RecipeStorageInfo, type AppSettings, type DistributionInfo, type SandboxDefinition, type PortablePayload, type AppMetadata, type DownloadPreferenceOverride } from "./lib/api";
+  import { getServices, getWorkspaces, logout, showService, preloadService, reloadInactiveService, closeService, hibernateService, closeServices, hideServices, setServiceFlags, updateService, createService, createCustomWebsiteService, deleteService, clearServiceCache, getServiceIcon, copyServiceIconCache, clearSandbox, listRecipes, getRecipeStorageInfo, saveCustomRecipe, importCustomRecipe, updateWorkspace, deleteWorkspace, getAppSettings, getWindowChrome, getDistributionInfo, setAppSettings, setServiceOrder, setWorkspaceOrder, syncServicesMenu, setSidebarWidth, setPresentationTitles, exportPortableBundle, exportServiceBundle, getAppMetadata, openExternalUrl, reloadTauridium, showServiceToastOverlay, setServiceZoom, setServiceSuspension, toggleDeveloperTools, type MeUser, type Service, type Workspace, type RecipePreview, type RecipeDraft, type RecipeStorageInfo, type AppSettings, type DistributionInfo, type SandboxDefinition, type PortablePayload, type AppMetadata, type DownloadPreferenceOverride 
+    login,
+    startLocalSession,
+    restoreSession,
+    getServices,
+    getWorkspaces,
+    logout,
+    showService,
+    preloadService,
+    closeService,
+    closeServices,
+    hideServices,
+    setServiceFlags,
+    updateService,
+    createService,
+    createCustomWebsiteService,
+    deleteService,
+    clearServiceCache,
+    getServiceIcon,
+    copyServiceIconCache,
+    fetchWorkspaceIconUrl,
+    fetchServiceIconUrl,
+    clearSandbox,
+    listRecipes,
+    getRecipeStorageInfo,
+    saveCustomRecipe,
+    importCustomRecipe,
+    createWorkspace,
+    updateWorkspace,
+    deleteWorkspace,
+    getAppSettings,
+    getWindowChrome,
+    getDistributionInfo,
+    setAppSettings,
+    getSpellingState,
+    addSpellingWord,
+    removeSpellingWord,
+    getAdblockState,
+    updateAdblockLists,
+    checkAdblockList,
+    normalizeAdblockSites,
+    setServiceOrder,
+    setWorkspaceOrder,
+    syncServicesMenu,
+    setSidebarWidth,
+    setPresentationTitles,
+    exportBackup,
+    restoreBackup,
+    createAutomaticBackup,
+    exportPortableBundle,
+    exportServiceBundle,
+    getAuditLogPage,
+    exportAuditLog,
+    clearAuditLog,
+    getAppMetadata,
+    openExternalUrl,
+    reloadTauridium,
+    showServiceToastOverlay,
+    openServiceMenu,
+    closeServiceMenu,
+    settleServiceMenu,
+    setServiceZoom,
+    toggleDeveloperTools,
+    DEFAULT_SERVER,
+    type MeUser,
+    type Service,
+    type Workspace,
+    type RecipePreview,
+    type RecipeDraft,
+    type RecipeStorageInfo,
+    type AppSettings,
+    type SpellingState,
+    type AdblockState,
+    type DistributionInfo,
+    type BackupSummary,
+    type SandboxDefinition,
+    type PortablePayload,
+    type AuditEntry,
+    type AppMetadata,
+    type ServiceCustomUrlTemplate,
+    type DownloadPreferenceOverride,
+
+} from "./lib/api";
 
     const auth = createAuthController({
     get error() { return error; },
@@ -149,6 +233,7 @@
 
   let sandboxAssignmentBusy = $state(false);
 
+  type Tab = "general" | "services" | "workspaces" | "appearance" | "spelling" | "adblock" | "keybindings" | "sandbox" | "privacy" | "backup" | "audit" | "advanced" | "updates" | "about";
     const workspaceEditor = createWorkspaceEditorController({
     get MANAGED_SERVICE_PAGE_SIZE() { return MANAGED_SERVICE_PAGE_SIZE; },
     get appSettings() { return appSettings; },
@@ -686,6 +771,8 @@
     listen("open-add-workspace", openAddWorkspace);
     listen("open-about", openAbout);
     listen("sign-out", handleLogout);
+    listen("adblock-lists-updated", () => { if (adblockState) void refreshAdblock(); });
+    listen<string>("adblock-error", (event) => { error = event.payload; });
     listen<string>("shortcut-action", (event) => executeShortcutAction(event.payload as KeybindingAction));
     window.addEventListener("keydown", handleGlobalKeydown, true);
     window.addEventListener("resize", handleWindowResize);
@@ -1594,6 +1681,111 @@
     clearServiceDragState();
   }
 
+  function openServiceSettings(s: Service, returnToSettings = false) {
+    error = null;
+    serviceSettingsReturnToSettings = returnToSettings;
+    settingsSvc = { ...s }; // Editable copy; applied to the server on Save.
+    serviceTemplateDraft = { ...(ownValue(appSettings.serviceCustomUrlTemplates, s.id) ?? { enabled: false, customId1: "", customId2: "" }) };
+    serviceTemplateDirty = false;
+    void refreshSpelling();
+    void refreshAdblock();
+    adblockFeedback = null;
+    serviceWorkspaceQuery = "";
+    serviceWorkspaceNewName = "";
+    serviceWorkspaceFilter = "all";
+    serviceWorkspacePage = 0;
+    serviceWorkspaceBusy = false;
+    serviceSandboxQuery = "";
+    serviceSandboxPage = 0;
+    serviceIconUrlDraft = "";
+    serviceIconUrlBusy = false;
+    svcDirty = false;
+    svcReload = false;
+    view = "svcSettings";
+    hideServices();
+  }
+
+  async function closeServiceSettings() {
+    if (svcDirty || serviceTemplateDirty) {
+      const discard = await confirmAsk("Discard unsaved service changes?");
+      if (!discard) return;
+    }
+    error = null;
+    if (serviceSettingsReturnToSettings) {
+      serviceSettingsReturnToSettings = false;
+      settingsSvc = null;
+      serviceTemplateDirty = false;
+      svcDirty = false;
+      svcReload = false;
+      settingsTab = "services";
+      view = "appSettings";
+      hideServices().catch(() => {});
+      return;
+    }
+    backToService();
+  }
+
+  async function persistService(reload = false): Promise<boolean> {
+    if (!settingsSvc) return false;
+    const s = { ...settingsSvc };
+    try {
+      await updateService(s.id, {
+        name: s.name,
+        isEnabled: s.isEnabled,
+        isNotificationEnabled: s.isNotificationEnabled,
+        isMuted: s.isMuted,
+        isBadgeEnabled: s.isBadgeEnabled,
+        isMediaBadgeEnabled: s.isMediaBadgeEnabled,
+        isIndirectMessageBadgeEnabled: s.isIndirectMessageBadgeEnabled,
+        isHibernationEnabled: s.isHibernationEnabled,
+        isWakeUpEnabled: s.isWakeUpEnabled,
+        trapLinkClicks: s.trapLinkClicks,
+        useFavicon: s.useFavicon,
+        isDarkModeEnabled: s.isDarkModeEnabled,
+        isProgressbarEnabled: s.isProgressbarEnabled,
+        onlyShowFavoritesInUnreadCount: s.onlyShowFavoritesInUnreadCount,
+        darkReaderBrightness: s.darkReaderBrightness,
+        darkReaderContrast: s.darkReaderContrast,
+        darkReaderSepia: s.darkReaderSepia,
+        isProxyFeatureEnabled: s.isProxyFeatureEnabled,
+        proxyHost: s.proxyHost ?? "",
+        proxyPort: s.proxyPort ?? "",
+        proxyUser: s.proxyUser ?? "",
+        proxyPassword: s.proxyPassword ?? "",
+        customUrl: s.customUrl ?? "",
+        team: s.team ?? "",
+        userAgentPref: s.userAgentPref ?? "",
+      });
+      const idx = services.findIndex((candidate) => candidate.id === s.id);
+      const previous = idx >= 0 ? services[idx] : null;
+      if (idx >= 0) services = services.map((candidate, index) => index === idx ? { ...s } : candidate);
+      if (
+        s.useFavicon === true &&
+        appSettings.fetchMissingServiceIcons &&
+        (previous?.useFavicon !== true || !preferredWebsiteIcon(s))
+      ) {
+        void loadServiceIcon(s);
+      }
+      await setServiceFlags(s);
+      await refreshNativeServicesMenu();
+      if (previous?.isHibernationEnabled !== s.isHibernationEnabled) {
+        clearHibTimer(s.id);
+        if (s.id !== activeId && s.isHibernationEnabled === true && ownValue(statusMap, s.id)) {
+          scheduleHibernation(s.id);
+        }
+      }
+      if (reload) {
+        await closeService(s.id);
+        const { [s.id]: _, ...rest } = statusMap;
+        statusMap = rest;
+      }
+      return true;
+    } catch (err) {
+      error = `Unable to save ${serviceLabel(s)}: ${err}`;
+      return false;
+    }
+  }
+
   // Handlers modify ONLY local state; Save persists everything at once.
   // Fields whose changes require recreating the webview (script injected at creation).
   const RELOAD_FIELDS = new Set<keyof Service>([
@@ -1699,6 +1891,7 @@
     const previousDownloadSettings = { ...appSettings.serviceDownloadSettings };
     const previousIconInversions = { ...appSettings.serviceIconInversions };
     const previousZoomLevels = { ...appSettings.serviceZoomLevels };
+    const previousAdblock = { ...appSettings.serviceAdblock };
     let copiedAppSettings = false;
     try {
       const result = await createDuplicateService(service, name);
@@ -1730,13 +1923,16 @@
       const serviceDownloadSettings = { ...appSettings.serviceDownloadSettings };
       const serviceIconInversions = { ...appSettings.serviceIconInversions };
       const serviceZoomLevels = { ...appSettings.serviceZoomLevels };
+      const serviceAdblock = { ...appSettings.serviceAdblock };
       copyOwnEntry(serviceCustomUrlTemplates, service.id, newId);
       copyOwnEntry(serviceSandboxes, service.id, newId);
       copyOwnEntry(serviceShortcutCaptureOverrides, service.id, newId);
       copyOwnEntry(serviceDownloadSettings, service.id, newId);
       copyOwnEntry(serviceIconInversions, service.id, newId);
       copyOwnEntry(serviceZoomLevels, service.id, newId);
-      if (ownValue(serviceCustomUrlTemplates, newId) || ownValue(serviceSandboxes, newId) || Object.hasOwn(serviceShortcutCaptureOverrides, newId) || ownValue(serviceDownloadSettings, newId) || ownValue(serviceIconInversions, newId) === true || ownValue(serviceZoomLevels, newId)) {
+      copyOwnEntry(serviceSpellcheck, service.id, newId);
+      copyOwnEntry(serviceAdblock, service.id, newId);
+      if (ownValue(serviceCustomUrlTemplates, newId) || ownValue(serviceSandboxes, newId) || Object.hasOwn(serviceShortcutCaptureOverrides, newId) || ownValue(serviceDownloadSettings, newId) || ownValue(serviceIconInversions, newId) === true || ownValue(serviceZoomLevels, newId) || ownValue(serviceSpellcheck, newId) || ownValue(serviceAdblock, newId)) {
         appSettings = await setAppSettings({
           serviceCustomUrlTemplates,
           serviceSandboxes,
@@ -1744,6 +1940,7 @@
           serviceDownloadSettings,
           serviceIconInversions,
           serviceZoomLevels,
+          serviceAdblock,
         });
         copiedAppSettings = true;
       }
@@ -1772,6 +1969,7 @@
           serviceDownloadSettings: previousDownloadSettings,
           serviceIconInversions: previousIconInversions,
           serviceZoomLevels: previousZoomLevels,
+          serviceAdblock: previousAdblock,
         }).catch(() => appSettings);
       }
       if (newId) await deleteService(newId).catch(() => {});
@@ -1848,7 +2046,8 @@
         ownValue(appSettings.serviceDownloadSettings, s.id) ||
         ownValue(appSettings.serviceIconInversions, s.id) === true ||
         ownValue(appSettings.serviceZoomLevels, s.id) ||
-        ownValue(appSettings.serviceWebviewSuspension, s.id)
+        ownValue(appSettings.serviceSpellcheck, s.id) ||
+        ownValue(appSettings.serviceAdblock, s.id)
       ) {
         const serviceSandboxes = { ...appSettings.serviceSandboxes };
         const serviceCustomUrlTemplates = { ...appSettings.serviceCustomUrlTemplates };
@@ -1856,6 +2055,7 @@
         const serviceDownloadSettings = { ...appSettings.serviceDownloadSettings };
         const serviceIconInversions = { ...appSettings.serviceIconInversions };
         const serviceZoomLevels = { ...appSettings.serviceZoomLevels };
+        const serviceAdblock = { ...appSettings.serviceAdblock };
         delete serviceSandboxes[s.id];
         delete serviceCustomUrlTemplates[s.id];
         delete serviceShortcutCaptureOverrides[s.id];
@@ -1864,6 +2064,7 @@
         delete serviceZoomLevels[s.id];
         const serviceWebviewSuspension = { ...appSettings.serviceWebviewSuspension };
         delete serviceWebviewSuspension[s.id];
+        delete serviceAdblock[s.id];
         appSettings = await setAppSettings({
           serviceSandboxes,
           serviceCustomUrlTemplates,
@@ -1872,6 +2073,7 @@
           serviceIconInversions,
           serviceZoomLevels,
           serviceWebviewSuspension,
+          serviceAdblock,
         });
       }
       await reconcileSavedOrders();
@@ -2336,6 +2538,264 @@
     settingsTab = id;
     if (settingsTab === "audit" && !audit.auditInitialized) void audit.refreshAuditLog();
     if (settingsTab === "services" && allRecipes.length === 0) void refreshRecipes();
+    if (settingsTab === "adblock") void refreshAdblock();
+  }
+
+  let spellingState = $state<SpellingState | null>(null);
+  let spellingBusy = $state(false);
+  let spellingNewWord = $state("");
+
+  async function refreshSpelling() {
+    try {
+      spellingState = await getSpellingState();
+    } catch (err) {
+      error = `Unable to load spelling settings: ${err}`;
+    }
+  }
+
+  async function changeSpellingWord(action: "add" | "remove", word: string) {
+    if (spellingBusy) return;
+    spellingBusy = true;
+    try {
+      const words = action === "add" ? await addSpellingWord(word) : await removeSpellingWord(word);
+      if (spellingState) spellingState = { ...spellingState, words };
+      if (action === "add") spellingNewWord = "";
+      showToast("Saved", "success");
+    } catch (err) {
+      error = String(err);
+    } finally {
+      spellingBusy = false;
+    }
+  }
+
+  function setGlobalSpellingLanguage(tag: string, selected: boolean) {
+    const languages = toggleLanguage(appSettings.spellcheckLanguages, tag, selected);
+    if (languages.length > 8) {
+      error = "Choose at most 8 spelling languages.";
+      return;
+    }
+    void saveAppSetting("spellcheckLanguages", languages);
+  }
+
+  let adblockState = $state<AdblockState | null>(null);
+  let adblockBusy = $state(false);
+  let adblockListInput = $state("");
+  let adblockSiteInput = $state("");
+  let adblockServiceSiteInput = $state("");
+  let adblockFeedback = $state<string | null>(null);
+
+  async function refreshAdblock() {
+    try {
+      adblockState = await getAdblockState();
+    } catch (err) {
+      error = `Unable to load ad blocking settings: ${err}`;
+    }
+  }
+
+  function setAdblockList(id: string, selected: boolean) {
+    void saveAppSetting("adblockLists", toggleListId(appSettings.adblockLists, id, selected));
+  }
+
+  async function addAdblockCustomList() {
+    const url = adblockListInput.trim();
+    if (!url || adblockBusy) return;
+    if (appSettings.adblockCustomLists.includes(url)) {
+      adblockFeedback = "That list is already added.";
+      return;
+    }
+    adblockBusy = true;
+    adblockFeedback = null;
+    try {
+      const stats = await checkAdblockList(url);
+      await saveAppSetting("adblockCustomLists", [...appSettings.adblockCustomLists, url]);
+      adblockListInput = "";
+      adblockFeedback = `Added a list with ${stats.networkRules.toLocaleString("en-US")} blocking rules.`;
+      await refreshAdblock();
+    } catch (err) {
+      adblockFeedback = String(err);
+    } finally {
+      adblockBusy = false;
+    }
+  }
+
+  function removeAdblockCustomList(url: string) {
+    void saveAppSetting("adblockCustomLists", appSettings.adblockCustomLists.filter((candidate) => candidate !== url));
+  }
+
+  async function updateAdblockListsNow() {
+    if (adblockBusy) return;
+    adblockBusy = true;
+    adblockFeedback = null;
+    try {
+      adblockState = await updateAdblockLists();
+      showToast("Filter lists updated", "success");
+    } catch (err) {
+      adblockFeedback = String(err);
+    } finally {
+      adblockBusy = false;
+    }
+  }
+
+  /** Normalises typed sites on the backend so the shell saves exactly what the engine will use. */
+  async function normalizedSites(existing: string[], text: string): Promise<string[] | null> {
+    const inputs = splitSiteInput(text);
+    if (inputs.length === 0) return null;
+    const result = await normalizeAdblockSites([...existing, ...inputs]);
+    if (result.rejected.length > 0) {
+      adblockFeedback = result.rejected.map((entry) => entry.reason).join(" ");
+      return null;
+    }
+    adblockFeedback = null;
+    return result.accepted;
+  }
+
+  async function addAdblockSites() {
+    if (adblockBusy) return;
+    adblockBusy = true;
+    try {
+      const sites = await normalizedSites(appSettings.adblockAllowlist, adblockSiteInput);
+      if (sites) {
+        await saveAppSetting("adblockAllowlist", sites);
+        adblockSiteInput = "";
+      }
+    } catch (err) {
+      adblockFeedback = String(err);
+    } finally {
+      adblockBusy = false;
+    }
+  }
+
+  function removeAdblockSite(site: string) {
+    void saveAppSetting("adblockAllowlist", appSettings.adblockAllowlist.filter((candidate) => candidate !== site));
+  }
+
+  function serviceAdblockOverride(serviceId: string): ServiceAdblockOverride {
+    return ownValue(appSettings.serviceAdblock, serviceId) ?? {};
+  }
+
+  function saveServiceAdblock(serviceId: string, patch: ServiceAdblockPatch) {
+    void saveAppSetting("serviceAdblock", withServiceAdblockPatch(appSettings.serviceAdblock, serviceId, patch));
+  }
+
+  async function addServiceAdblockSites(serviceId: string) {
+    if (adblockBusy) return;
+    adblockBusy = true;
+    try {
+      const sites = await normalizedSites(serviceAdblockOverride(serviceId).allowlist ?? [], adblockServiceSiteInput);
+      if (sites) {
+        saveServiceAdblock(serviceId, { allowlist: sites });
+        adblockServiceSiteInput = "";
+      }
+    } catch (err) {
+      adblockFeedback = String(err);
+    } finally {
+      adblockBusy = false;
+    }
+  }
+
+  function serviceSpellcheckOverride(serviceId: string): ServiceSpellcheckOverride {
+    return ownValue(appSettings.serviceSpellcheck, serviceId) ?? {};
+  }
+
+  function saveServiceSpellcheck(serviceId: string, patch: ServiceSpellcheckPatch) {
+    void saveAppSetting("serviceSpellcheck", withServiceSpellcheckPatch(appSettings.serviceSpellcheck, serviceId, patch));
+  }
+
+  async function doExportBackup() {
+    backupBusy = true;
+    backupStatus = "";
+    error = null;
+    try {
+      if (!(await confirmAsk("This backup contains private service configuration, possibly proxy credentials, personal URLs and executable recipe scripts. Keep it private; it is a recovery backup, not a public sharing bundle. Continue?"))) return;
+      const path = await saveDialog({
+        title: "Export Tauridium backup",
+        defaultPath: backupFileName(),
+        filters: [{ name: "Tauridium backup", extensions: ["json"] }],
+      });
+      if (!path) return;
+      const summary = await exportBackup(path);
+      backupStatus = backupSummaryText("Backup exported", summary);
+    } catch (err) {
+      error = `Backup export failed: ${err}`;
+    } finally {
+      backupBusy = false;
+    }
+  }
+
+  async function runAutomaticBackupNow() {
+    if (automaticBackupRunning || backupBusy) return;
+    automaticBackupRunning = true;
+    backupBusy = true;
+    backupStatus = "";
+    try {
+      const now = Date.now();
+      const summary = await createAutomaticBackup(automaticBackupFileName());
+      appSettings = await setAppSettings({ lastAutomaticBackupAt: now });
+      backupStatus = backupSummaryText("Automatic backup created", summary);
+    } catch (err) {
+      backupStatus = `Automatic backup failed: ${err}`;
+    } finally {
+      automaticBackupRunning = false;
+      backupBusy = false;
+    }
+  }
+
+  async function doRestoreBackup() {
+    backupStatus = "";
+    error = null;
+    try {
+      const selected = await open({
+        directory: false,
+        multiple: false,
+        title: "Restore Tauridium backup",
+        filters: [{ name: "Tauridium backup", extensions: ["json"] }],
+      });
+      const path = Array.isArray(selected) ? selected[0] : selected;
+      if (!path) return;
+      const confirmed = await confirmAsk(
+        "Restore this Tauridium backup? Local app settings and local services/workspaces will be replaced. Custom recipes with matching ids will be overwritten; other custom recipes are retained. Backups can contain sensitive local service configuration such as proxy credentials. Only restore a trusted backup: included recipe scripts can read or change signed-in service pages.",
+      );
+      if (!confirmed) return;
+      backupBusy = true;
+      await closeServices();
+      const summary = await restoreBackup(path);
+      backupStatus = backupSummaryText("Backup restored", summary);
+      window.setTimeout(() => window.location.reload(), 150);
+    } catch (err) {
+      error = `Backup restore failed: ${err}`;
+    } finally {
+      backupBusy = false;
+    }
+  }
+
+  async function checkUpdates(silent = false) {
+    if (distributionInfo.updaterManagedExternally) {
+      updateInfo = null;
+      updStatus = "Updates are managed by Flatpak/Flathub.";
+      return;
+    }
+    updChecking = true;
+    if (!silent) updStatus = "";
+    try {
+      updateInfo = await checkForUpdate();
+      if (!silent && !updateInfo) updStatus = "You're on the latest version.";
+    } catch (e) {
+      if (!silent) updStatus = `Update check failed: ${e}`;
+    } finally {
+      updChecking = false;
+    }
+  }
+
+  async function doInstall() {
+    if (!updateInfo) return;
+    updInstalling = true;
+    updStatus = "Downloading…";
+    try {
+      await installUpdate(updateInfo); // Download, install, and restart.
+    } catch (e) {
+      updStatus = `Update failed: ${e}`;
+      updInstalling = false;
+    }
   }
 
   async function saveRestoreLastSidebarStateOnStartup(enabled: boolean) {
@@ -2969,40 +3429,500 @@
         {:else}
           <div class="placeholder"><p>No service selected.</p></div>
         {/if}
-      {:else if view === "svcSettings" && serviceEditor.settingsSvc}
-      <ServiceSettingsPanel
-        {MANAGED_SERVICE_PAGE_SIZE}
-        {appSettings}
-        {serviceEditor}
-        {assignServiceSandbox}
-        {chooseServiceDownloadDirectory}
-        {chooseServiceZoom}
-        {dockWord}
-        {downloadSettingsBusy}
-        {error}
-        {failedWorkspaceIcons}
-        {handleClearCache}
-        {handleDelete}
-        {inheritedDownloadPreference}
-        {loadServiceIcon}
-        {markWorkspaceIconFailed}
-        {osKind}
-        {sandboxAssignmentBusy}
-        {saveServiceDownloadOverride}
-        {saveServiceIconInversion}
-        {saveServiceSuspension}
-        {serviceSuspensionBusy}
-        lifecycleStatus={ownValue(lifecycleStatus, serviceEditor.settingsSvc.id)}
-        {saveTrackingException}
-        {serviceDownloadOverride}
-        {serviceIconInverted}
-        {serviceSandboxId}
-        {serviceZoomPercent}
-        settingsSvc={serviceEditor.settingsSvc}
-        {toggleServiceEnabled}
-        {workspaceIcon}
-        {workspaces}
-      />
+      {:else if view === "svcSettings" && settingsSvc}
+        {@const settingsServiceId = settingsSvc.id}
+        {@const settingsServiceDownload = serviceDownloadOverride(settingsServiceId)}
+        {@const settingsServiceZoom = serviceZoomPercent(settingsServiceId)}
+        {@const spellingOverride = serviceSpellcheckOverride(settingsServiceId)}
+        {@const spellingEffective = resolveEffectiveSpellcheck(appSettings, settingsServiceId)}
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Settings — {serviceLabel(settingsSvc)}</h2>
+            <span class="head-actions">
+              <button class="primary sm" disabled={!svcDirty && !serviceTemplateDirty} onclick={saveServiceSettings}>
+                {svcDirty || serviceTemplateDirty ? "Save changes" : "Saved"}
+              </button>
+              <button class="link" onclick={closeServiceSettings}>✕ close</button>
+            </span>
+          </div>
+          <code class="recipe">recipe: {settingsSvc.recipeId}</code>
+
+          <div class="set-title">General</div>
+          <label class="block">
+            Name
+            <input value={settingsSvc.name} oninput={(e) => saveText("name", e.currentTarget.value)} />
+          </label>
+          <div class="setrow">
+            <label class="block">
+              Custom URL
+              <input value={settingsSvc.customUrl ?? ""} placeholder="https://… (for services that support it)" onchange={(e) => saveText("customUrl", e.currentTarget.value, true)} />
+            </label>
+            <p class="desc">Override the recipe URL. Supports <code>{"{teamId}"}</code> for recipes with website workspace IDs and, when enabled below, <code>{"{{custom_id_1}}"}</code> / <code>{"{{custom_id_2}}"}</code>. Reloads the service.</p>
+          </div>
+          <div class="setrow">
+            <label class="block">
+              Team / workspace ID
+              <input value={settingsSvc.team ?? ""} placeholder="wrk_01ABC123EXAMPLE" onchange={(e) => saveText("team", e.currentTarget.value, true)} />
+            </label>
+            <p class="desc">Website-specific team/workspace slug or ID, not a Tauridium Workspace. Example: <code>wrk_01ABC123EXAMPLE</code> becomes <code>https://opencode.ai/workspace/wrk_01ABC123EXAMPLE/go</code> for OpenCode. Reloads the service.</p>
+          </div>
+          <div class="set-title">Custom URL placeholders</div>
+          <div class="setrow">
+            <label class="row-toggle">
+              <input type="checkbox" checked={appSettings.customUrlTemplatesEnabled || serviceTemplateDraft.enabled} disabled={appSettings.customUrlTemplatesEnabled} onchange={(e) => saveServiceTemplateField("enabled", e.currentTarget.checked)} />
+              <span>{appSettings.customUrlTemplatesEnabled ? "Custom URL placeholders enabled globally" : "Enable custom URL placeholders for this service"}</span>
+            </label>
+            <p class="desc">Allow exact <code>{"{{custom_id_1}}"}</code> and <code>{"{{custom_id_2}}"}</code> tokens in this service's Custom URL. Global enablement is available in Advanced settings.</p>
+          </div>
+          {#if appSettings.customUrlTemplatesEnabled || serviceTemplateDraft.enabled}
+            <div class="setrow">
+              <div class="proxy-grid">
+                <label>Custom ID 1<input value={serviceTemplateDraft.customId1} placeholder="first replacement value" onchange={(e) => saveServiceTemplateField("customId1", e.currentTarget.value)} /></label>
+                <label>Custom ID 2 (optional)<input value={serviceTemplateDraft.customId2} placeholder="second replacement value" onchange={(e) => saveServiceTemplateField("customId2", e.currentTarget.value)} /></label>
+              </div>
+            </div>
+          {/if}
+          {@render toggle("Notifications", "Show system notifications for new messages in this service.", "isNotificationEnabled", settingsSvc.isNotificationEnabled !== false)}
+          {@render toggle("Muted", "Silence this service — no notifications at all.", "isMuted", settingsSvc.isMuted === true)}
+          {@render toggle("Unread badge", `Count this service's unread messages in the ${dockWord} badge.`, "isBadgeEnabled", settingsSvc.isBadgeEnabled !== false)}
+          {@render toggle("Indirect message badge", "Also count indirect (group / channel) messages when the service reports them separately.", "isIndirectMessageBadgeEnabled", settingsSvc.isIndirectMessageBadgeEnabled === true)}
+          {@render toggle("Only favorites in unread count", "Count unread messages only from favorite chats in this service.", "onlyShowFavoritesInUnreadCount", settingsSvc.onlyShowFavoritesInUnreadCount === true)}
+          {@render toggle("Media badge", "Count calls / media activity in the badge.", "isMediaBadgeEnabled", settingsSvc.isMediaBadgeEnabled === true)}
+          {@render toggle("Allow hibernation", "Let this service sleep when inactive to save memory.", "isHibernationEnabled", settingsSvc.isHibernationEnabled === true)}
+          {@render toggle("Open links externally", "Open clicked links in your default browser instead of inside the service.", "trapLinkClicks", settingsSvc.trapLinkClicks === true)}
+          {@render toggle("Allow wake up", "Wake this service from hibernation on new activity.", "isWakeUpEnabled", settingsSvc.isWakeUpEnabled === true)}
+
+          <div class="set-title">Page zoom</div>
+          <div class="setrow">
+            <label class="block">
+              Zoom level
+              <select class="select" aria-label={`Page zoom for ${serviceLabel(settingsSvc)}`} value={settingsServiceZoom} onchange={(event) => void chooseServiceZoom(settingsSvc, Number(event.currentTarget.value))}>
+                {#each SERVICE_ZOOM_LEVELS as level}
+                  <option value={level}>{level}%</option>
+                {/each}
+              </select>
+            </label>
+            <p class="desc">Scale this service's website without changing Tauridium's interface. Saved immediately and restored whenever the service webview is created.</p>
+          </div>
+
+          <div class="set-title">Spelling</div>
+          <div class="setrow">
+            <label class="block">
+              Spell checking
+              <select
+                class="select"
+                aria-label={`Spell checking for ${serviceLabel(settingsSvc)}`}
+                value={spellingOverride.enabled === undefined ? "inherit" : spellingOverride.enabled ? "on" : "off"}
+                onchange={(event) => {
+                  const choice = event.currentTarget.value;
+                  saveServiceSpellcheck(settingsServiceId, { enabled: choice === "inherit" ? null : choice === "on" });
+                }}
+              >
+                <option value="inherit">Use global setting ({appSettings.spellcheckEnabled ? "On" : "Off"})</option>
+                <option value="on">On</option>
+                <option value="off">Off</option>
+              </select>
+            </label>
+            {#if spellingState?.controls.languages !== false}
+            <label class="block">
+              Languages
+              <select
+                class="select"
+                aria-label={`Spelling languages for ${serviceLabel(settingsSvc)}`}
+                value={spellingOverride.languages === undefined ? "inherit" : "custom"}
+                onchange={(event) => {
+                  const custom = event.currentTarget.value === "custom";
+                  saveServiceSpellcheck(settingsServiceId, { languages: custom ? [...spellingEffective.languages] : null });
+                }}
+              >
+                <option value="inherit">Use global languages</option>
+                <option value="custom">Choose languages for this service</option>
+              </select>
+            </label>
+            {#if spellingOverride.languages !== undefined}
+              <div class="spelling-language-grid" role="group" aria-label={`Spelling languages for ${serviceLabel(settingsSvc)}`}>
+                {#each spellingState?.languages ?? [] as language (language.tag)}
+                  {@const checked = spellingOverride.languages.includes(language.tag)}
+                  <label class="spelling-language" title={language.reason ?? undefined}>
+                    <input
+                      type="checkbox"
+                      {checked}
+                      disabled={!language.available && !checked}
+                      onchange={(event) => saveServiceSpellcheck(settingsServiceId, { languages: toggleLanguage(spellingOverride.languages ?? [], language.tag, event.currentTarget.checked) })}
+                    />
+                    <span>{language.displayName}{language.available ? "" : " (not installed)"}</span>
+                  </label>
+                {/each}
+              </div>
+            {/if}
+            {/if}
+            <p class="desc">Overrides the global spelling settings for this service only.{spellingState?.controls.languages === false ? " Languages are managed by your system." : " Services that share a sandbox share one spell checker, so the most recent change applies to all of them."} Saved immediately.</p>
+          </div>
+
+          {#if adblockState?.engine.supported}
+            {@const adblockOverride = serviceAdblockOverride(settingsServiceId)}
+            <div class="set-title">Ad blocking</div>
+            <div class="setrow">
+              <label class="block">
+                Block ads and trackers
+                <select
+                  class="select"
+                  aria-label={`Ad blocking for ${serviceLabel(settingsSvc)}`}
+                  value={adblockOverride.enabled === undefined ? "inherit" : adblockOverride.enabled ? "on" : "off"}
+                  onchange={(event) => {
+                    const choice = event.currentTarget.value;
+                    saveServiceAdblock(settingsServiceId, { enabled: choice === "inherit" ? null : choice === "on" });
+                  }}
+                >
+                  <option value="inherit">Use global setting ({appSettings.adblockEnabled ? "On" : "Off"})</option>
+                  <option value="on">On</option>
+                  <option value="off">Off</option>
+                </select>
+              </label>
+              <p class="desc">If this website stops working, turn blocking off here. Takes effect the next time the page loads. Saved immediately.</p>
+              <form class="spelling-add" onsubmit={(event) => { event.preventDefault(); void addServiceAdblockSites(settingsServiceId); }}>
+                <input class="input" type="text" aria-label={`Sites that are never blocked in ${serviceLabel(settingsSvc)}`} placeholder="Never block on this site (example.com)" bind:value={adblockServiceSiteInput} />
+                <button class="secondary sm" type="submit" disabled={adblockBusy || !adblockServiceSiteInput.trim()}>Add site</button>
+              </form>
+              {#if adblockOverride.allowlist?.length}
+                <ul class="spelling-words" aria-label={`Sites never blocked in ${serviceLabel(settingsSvc)}`}>
+                  {#each adblockOverride.allowlist as site (site)}
+                    <li><span>{site}</span><button class="secondary sm" aria-label={`Stop allowing ${site}`} onclick={() => saveServiceAdblock(settingsServiceId, { allowlist: (adblockOverride.allowlist ?? []).filter((candidate) => candidate !== site) })}>Remove</button></li>
+                  {/each}
+                </ul>
+              {/if}
+              {#if adblockFeedback}<p class="desc" role="status">{adblockFeedback}</p>{/if}
+            </div>
+
+          {/if}
+          <div class="set-title">Keyboard shortcuts</div>
+          <div class="setrow service-shortcut-policy">
+            <div class="service-shortcut-copy">
+              <strong>Shortcut priority</strong>
+              <p class="desc">Choose who receives configured Tauridium shortcuts while this website has keyboard focus. Normal typing remains untouched unless a key or key sequence is explicitly assigned as a Tauridium shortcut.</p>
+            </div>
+            <select
+              class="select"
+              aria-label={`Shortcut priority for ${serviceLabel(settingsSvc)}`}
+              value={serviceShortcutCaptureMode(settingsServiceId)}
+              onchange={(event) => setServiceShortcutCaptureMode(settingsServiceId, event.currentTarget.value as "inherit" | "tauridium" | "website")}
+            >
+              <option value="inherit">Use global setting ({appSettings.captureServiceShortcuts ? "Tauridium" : "Website"})</option>
+              <option value="tauridium">Tauridium shortcuts first</option>
+              <option value="website">Website shortcuts first</option>
+            </select>
+            <p class="desc service-shortcut-effective">Effective behavior: <strong>{effectiveServiceShortcutCapture(settingsServiceId) ? "Tauridium shortcuts work while the website is focused" : "the website receives matching shortcuts while focused"}</strong>. Applied when this service webview is next opened.</p>
+          </div>
+
+          <div class="set-title">Workspaces</div>
+          <div class="service-workspace-manager">
+            <div class="service-workspace-overview">
+              <div class="setting-copy">
+                <strong>Workspace membership</strong>
+                <p class="desc">Select the workspaces that include this service. Click anywhere in a row to change membership; changes are saved immediately.</p>
+              </div>
+              <span class="status-badge">{serviceWorkspaceJoinedCount} of {workspaces.length} included</span>
+            </div>
+            <div class="service-workspace-toolbar">
+              <input
+                class="service-workspace-search"
+                type="search"
+                bind:value={serviceWorkspaceQuery}
+                oninput={() => (serviceWorkspacePage = 0)}
+                placeholder="Search workspaces…"
+                aria-label="Search workspaces for this service"
+              />
+              <div class="service-workspace-filters" role="group" aria-label="Filter workspace membership">
+                <button
+                  type="button"
+                  class:active={serviceWorkspaceFilter === "all"}
+                  aria-pressed={serviceWorkspaceFilter === "all"}
+                  onclick={() => setServiceWorkspaceFilter("all")}
+                >All</button>
+                <button
+                  type="button"
+                  class:active={serviceWorkspaceFilter === "joined"}
+                  aria-pressed={serviceWorkspaceFilter === "joined"}
+                  onclick={() => setServiceWorkspaceFilter("joined")}
+                >Included</button>
+                <button
+                  type="button"
+                  class:active={serviceWorkspaceFilter === "available"}
+                  aria-pressed={serviceWorkspaceFilter === "available"}
+                  onclick={() => setServiceWorkspaceFilter("available")}
+                >Not included</button>
+              </div>
+            </div>
+            <ul class="service-workspace-list" aria-label={`Workspace membership for ${serviceLabel(settingsSvc)}`}>
+              {#each serviceWorkspaceRows as workspace (workspace.id)}
+                {@const joined = workspace.services.includes(settingsServiceId)}
+                <li class="service-workspace-item">
+                  <label class="service-workspace-option" class:joined class:busy={serviceWorkspaceBusy}>
+                    <input
+                      class="service-workspace-checkbox"
+                      type="checkbox"
+                      checked={joined}
+                      disabled={serviceWorkspaceBusy}
+                      onchange={(event) => toggleCurrentServiceWorkspace(workspace, event.currentTarget.checked)}
+                      aria-label={`Include ${serviceLabel(settingsSvc)} in ${workspace.name}`}
+                    />
+                    {#if workspaceIcon(workspace) && !failedWorkspaceIcons.has(workspace.id)}
+                      <img class="workspace-avatar service-workspace-avatar workspace-avatar-image" src={workspaceIcon(workspace) ?? ""} alt="" onerror={() => markWorkspaceIconFailed(workspace.id)} />
+                    {:else}
+                      <span class="workspace-avatar service-workspace-avatar" aria-hidden="true">{workspace.name.slice(0, 1).toUpperCase()}</span>
+                    {/if}
+                    <span class="service-workspace-copy">
+                      <strong>{workspace.name}</strong>
+                      <small>{workspace.services.length} service{workspace.services.length === 1 ? "" : "s"}</small>
+                    </span>
+                    <span class="service-workspace-state" aria-hidden="true">{joined ? "Included" : "Not included"}</span>
+                  </label>
+                </li>
+              {:else}
+                <li class="managed-empty">
+                  <strong>No workspaces match</strong>
+                  <span>{workspaces.length ? "Change the search or membership filter." : "Create a workspace below to organize this service."}</span>
+                </li>
+              {/each}
+            </ul>
+            {#if serviceWorkspaceCandidates.length > MANAGED_SERVICE_PAGE_SIZE}
+              <div class="pagination" aria-label="Service workspace pages">
+                <button class="secondary sm" disabled={serviceWorkspacePage === 0} onclick={() => (serviceWorkspacePage = Math.max(0, serviceWorkspacePage - 1))}>Previous</button>
+                <span>Page {serviceWorkspacePage + 1} of {serviceWorkspacePageCount} · {serviceWorkspaceCandidates.length} workspaces</span>
+                <button class="secondary sm" disabled={serviceWorkspacePage >= serviceWorkspacePageCount - 1} onclick={() => (serviceWorkspacePage = Math.min(serviceWorkspacePageCount - 1, serviceWorkspacePage + 1))}>Next</button>
+              </div>
+            {/if}
+            <div class="service-workspace-create-card">
+              <div class="setting-copy">
+                <strong>Create a workspace</strong>
+                <p class="desc">Create a new workspace and include this service immediately.</p>
+              </div>
+              <div class="service-workspace-create">
+                <input bind:value={serviceWorkspaceNewName} maxlength="80" placeholder="Workspace name" aria-label="New workspace name for this service" />
+                <button class="secondary sm" disabled={serviceWorkspaceBusy || !serviceWorkspaceNewName.trim()} onclick={createWorkspaceForCurrentService}>Create and include</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="set-title">Sandbox</div>
+          <div class="service-workspace-manager service-sandbox-manager">
+            <div class="service-workspace-overview">
+              <div class="setting-copy">
+                <strong>Sandbox assignment</strong>
+                <p class="desc">Choose the persistent webview data store for this service. Services in the same shared sandbox can share compatible login sessions and caches. Changes are saved immediately.</p>
+              </div>
+              <span class="status-badge">{currentServiceSandboxName}</span>
+            </div>
+            <input
+              class="service-workspace-search service-sandbox-search"
+              type="search"
+              bind:value={serviceSandboxQuery}
+              oninput={() => (serviceSandboxPage = 0)}
+              placeholder="Search sandboxes…"
+              aria-label={`Search sandboxes for ${serviceLabel(settingsSvc)}`}
+            />
+            <ul class="service-workspace-list service-sandbox-list" aria-label={`Sandbox assignment for ${serviceLabel(settingsSvc)}`}>
+              {#each serviceSandboxRows as sandbox (sandbox.id)}
+                {@const assigned = (serviceSandboxId(settingsServiceId) ?? "") === sandbox.id}
+                <li class="service-workspace-item">
+                  <label class="service-workspace-option service-sandbox-option" class:joined={assigned} class:busy={sandboxAssignmentBusy}>
+                    <input
+                      class="service-workspace-checkbox"
+                      type="radio"
+                      name={`service-sandbox-${settingsServiceId}`}
+                      value={sandbox.id}
+                      checked={assigned}
+                      disabled={sandboxAssignmentBusy}
+                      onchange={() => assignServiceSandbox(settingsServiceId, sandbox.id)}
+                      aria-label={`Use ${sandbox.name} for ${serviceLabel(settingsSvc)}`}
+                    />
+                    <span class="workspace-avatar service-workspace-avatar" aria-hidden="true">{sandbox.id ? sandbox.name.slice(0, 1).toUpperCase() : "I"}</span>
+                    <span class="service-workspace-copy">
+                      <strong>{sandbox.name}</strong>
+                      <small>{sandbox.id ? `${Object.values(appSettings.serviceSandboxes).filter((value) => value === sandbox.id).length} assigned service(s)` : "Private storage for this service"}</small>
+                    </span>
+                    <span class="service-workspace-state" aria-hidden="true">{assigned ? "Selected" : "Available"}</span>
+                  </label>
+                </li>
+              {:else}
+                <li class="managed-empty"><strong>No sandboxes match</strong><span>Change the search text, or create a shared sandbox in Settings → Sandbox.</span></li>
+              {/each}
+            </ul>
+            {#if serviceSandboxCandidates.length > MANAGED_SERVICE_PAGE_SIZE}
+              <div class="pagination" aria-label="Service sandbox pages">
+                <button class="secondary sm" disabled={serviceSandboxPage === 0} onclick={() => (serviceSandboxPage = Math.max(0, serviceSandboxPage - 1))}>Previous</button>
+                <span>Page {serviceSandboxPage + 1} of {serviceSandboxPageCount} · {serviceSandboxCandidates.length} options</span>
+                <button class="secondary sm" disabled={serviceSandboxPage >= serviceSandboxPageCount - 1} onclick={() => (serviceSandboxPage = Math.min(serviceSandboxPageCount - 1, serviceSandboxPage + 1))}>Next</button>
+              </div>
+            {/if}
+            <p class="desc service-sandbox-help">Shared sandboxes are created and managed globally in Settings → Sandbox.</p>
+          </div>
+
+          <div class="set-title">Downloads</div>
+          <div class="service-workspace-manager service-download-manager">
+            <div class="service-workspace-overview">
+              <div class="setting-copy">
+                <strong>Service download settings</strong>
+                <p class="desc">Optionally override download behavior for this service. A service override has highest priority. Without one, an active workspace override is used when present, then the global Advanced defaults.</p>
+              </div>
+              <span class="status-badge">{settingsServiceDownload ? "Override" : "Inherited"}</span>
+            </div>
+            <label class="row-toggle download-override-toggle">
+              <input
+                type="checkbox"
+                checked={settingsServiceDownload !== null}
+                disabled={downloadSettingsBusy}
+                onchange={(event) => saveServiceDownloadOverride(
+                  settingsServiceId,
+                  event.currentTarget.checked ? inheritedDownloadPreference() : null,
+                )}
+              />
+              <span>Override download settings for this service</span>
+            </label>
+            {#if settingsServiceDownload}
+              <div class="download-setting-row">
+                <div class="setting-copy">
+                  <strong>Download directory</strong>
+                  <p class="desc" title={downloadDirectoryLabel(settingsServiceDownload.directory)}>{downloadDirectoryLabel(settingsServiceDownload.directory)}</p>
+                </div>
+                <div class="setting-actions">
+                  <button class="secondary sm" disabled={downloadSettingsBusy} onclick={() => chooseServiceDownloadDirectory(settingsServiceId)}>Choose folder…</button>
+                  <button class="secondary sm" disabled={downloadSettingsBusy || !settingsServiceDownload.directory} onclick={() => saveServiceDownloadOverride(settingsServiceId, { ...settingsServiceDownload, directory: "" })}>Use system Downloads</button>
+                </div>
+              </div>
+              <label class="download-setting-row setting-card-toggle">
+                <span class="setting-copy"><strong>Ask where to save each download</strong><span class="desc">Show a native Save dialog for every download, initialized with the website's suggested filename and this directory.</span></span>
+                <span class="switch-control">
+                  <input class="switch-input" type="checkbox" checked={settingsServiceDownload.askEachDownload} disabled={downloadSettingsBusy} aria-label={`Ask where to save downloads for ${serviceLabel(settingsSvc)}`} onchange={(event) => saveServiceDownloadOverride(settingsServiceId, { ...settingsServiceDownload, askEachDownload: event.currentTarget.checked })} />
+                  <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+                </span>
+              </label>
+            {:else}
+              <p class="desc download-inherited-copy">Inherited global directory: <strong>{downloadDirectoryLabel(appSettings.downloadDirectory)}</strong> · Ask each time: <strong>{appSettings.askEachDownload ? "On" : "Off"}</strong>. Workspace settings can override these values when this service is opened through that workspace.</p>
+            {/if}
+          </div>
+
+          <div class="set-title">Appearance</div>
+          <div class="setrow">
+            <label class="row-toggle">
+              <input
+                type="checkbox"
+                checked={serviceIconInverted(settingsServiceId)}
+                onchange={(event) => saveServiceIconInversion(settingsServiceId, event.currentTarget.checked)}
+              />
+              <span>Invert service icon colors</span>
+            </label>
+            <p class="desc">Invert this service icon in Tauridium's UI so black or very dark artwork stays visible on Black OLED backgrounds. This affects only the icon, not the website.</p>
+          </div>
+          {@render toggle("Dark mode", "Force a dark theme on this service (via Dark Reader). Reloads the service when changed.", "isDarkModeEnabled", settingsSvc.isDarkModeEnabled === true)}
+          {#if settingsSvc.isDarkModeEnabled}
+            <div class="setrow">
+              <div class="num-row">
+                <label>Brightness<input class="num" type="number" value={settingsSvc.darkReaderBrightness ?? 100} onchange={(e) => saveNum("darkReaderBrightness", e.currentTarget.value)} /></label>
+                <label>Contrast<input class="num" type="number" value={settingsSvc.darkReaderContrast ?? 90} onchange={(e) => saveNum("darkReaderContrast", e.currentTarget.value)} /></label>
+                <label>Sepia<input class="num" type="number" value={settingsSvc.darkReaderSepia ?? 10} onchange={(e) => saveNum("darkReaderSepia", e.currentTarget.value)} /></label>
+              </div>
+              <p class="desc">Dark Reader fine-tuning (applies to this service's dark mode).</p>
+            </div>
+          {/if}
+          {@render toggle("Use website icon", "Prefer this service's cached website icon over its recipe icon. Tauridium fetches it once and reuses the persistent local cache.", "useFavicon", settingsSvc.useFavicon === true)}
+          <div class="setrow">
+            <div><strong>Website icon cache</strong><p class="desc">Discard the cached result and fetch this service's current website icon again.</p></div>
+            <button class="secondary sm" onclick={() => settingsSvc && loadServiceIcon(settingsSvc, true, true, true)}>Refetch icon</button>
+          </div>
+          <div class="setrow">
+            <label class="block">
+              Custom icon source URL
+              <div class="workspace-icon-url-row">
+                <input
+                  bind:value={serviceIconUrlDraft}
+                  placeholder="example.com or https://example.com/path/icon.svg"
+                  disabled={serviceIconUrlBusy}
+                  onkeydown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      void assignServiceIconFromUrl();
+                    }
+                  }}
+                />
+                <button class="secondary sm" disabled={serviceIconUrlBusy || !serviceIconUrlDraft.trim()} onclick={assignServiceIconFromUrl}>
+                  {serviceIconUrlBusy ? "Fetching…" : "Use icon"}
+                </button>
+              </div>
+            </label>
+            <p class="desc">Use an ordinary website URL to discover its icon, or a direct HTTP(S) image URL. Tauridium stores the compatible image in the persistent service-icon cache. Failed or incompatible sources are recorded in the Audit log and fall back to this service's default icon.</p>
+          </div>
+          {@render toggle("Progress bar", "Service preference. Tauridium already shows a loading spinner per service.", "isProgressbarEnabled", settingsSvc.isProgressbarEnabled === true)}
+          <div class="setrow">
+            <label class="block">
+              Custom user agent
+              <input value={settingsSvc.userAgentPref ?? ""} placeholder="empty = app default" onchange={(e) => saveText("userAgentPref", e.currentTarget.value, true)} />
+            </label>
+            <p class="desc">Per-service browser identity, overrides the global one. Reloads the service.</p>
+          </div>
+
+          {#if osKind === "win"}
+            <div class="set-title">Windows browser privacy</div>
+            {@const privacyNamespace = browserProfileNamespace(settingsServiceId, appSettings.serviceSandboxes)}
+            <label class="download-setting-row setting-card-toggle">
+              <span class="setting-copy">
+                <strong>Reduce tracking prevention for sign-in compatibility</strong>
+                <span class="desc">Off by default. Use only if an embedded sign-in challenge fails. Reduces privacy, not SmartScreen protection. Applies to {privacyNamespace.startsWith("sandbox:") ? "every service in this shared sandbox" : "this isolated service profile"}. Restart Tauridium after changing this setting.</span>
+              </span>
+              <span class="switch-control">
+                <input class="switch-input" type="checkbox"
+                  checked={ownValue(appSettings.trackingPreventionExceptions, privacyNamespace) === true}
+                  disabled={trackingPrivacyBusy || sandboxAssignmentBusy}
+                  aria-label="Reduce Windows tracking prevention for this browser profile"
+                  onclick={(event) => { event.preventDefault(); void saveTrackingException(settingsServiceId, ownValue(appSettings.trackingPreventionExceptions, privacyNamespace) !== true); }} />
+                <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+              </span>
+            </label>
+          {/if}
+          <div class="set-title">Proxy</div>
+          {@render toggle("Use a proxy", "Route this service through an HTTP/HTTPS proxy.", "isProxyFeatureEnabled", settingsSvc.isProxyFeatureEnabled === true)}
+          {#if settingsSvc.isProxyFeatureEnabled}
+            <div class="setrow">
+              <div class="proxy-grid">
+                <input placeholder="Host" value={settingsSvc.proxyHost ?? ""} onchange={(e) => saveText("proxyHost", e.currentTarget.value)} />
+                <input placeholder="Port" value={String(settingsSvc.proxyPort ?? "")} onchange={(e) => saveText("proxyPort", e.currentTarget.value)} />
+                <input placeholder="Username (optional)" value={settingsSvc.proxyUser ?? ""} onchange={(e) => saveText("proxyUser", e.currentTarget.value)} />
+                <input placeholder="Password (optional)" type="password" value={settingsSvc.proxyPassword ?? ""} onchange={(e) => saveText("proxyPassword", e.currentTarget.value)} />
+              </div>
+            </div>
+          {/if}
+
+          {#if error}<p class="error">{error}</p>{/if}
+          <div class="danger-zone">
+            <div class="dz-row">
+              <div>
+                <strong>Clear cache & session</strong>
+                <p class="dz-hint">Sign out of this service and wipe its cookies/storage from disk. The service stays in your list.</p>
+              </div>
+              <button class="danger sm" onclick={() => settingsSvc && handleClearCache(settingsSvc)}>
+                Clear cache
+              </button>
+            </div>
+            <div class="dz-row">
+              <div>
+                <strong>{settingsSvc.isEnabled === false ? "Enable service" : "Disable service"}</strong>
+                <p class="dz-hint">{settingsSvc.isEnabled === false ? "Allow this web app to load again." : "Keep it in the list, but close it and prevent the web app from loading until re-enabled."}</p>
+              </div>
+              <button class:danger={settingsSvc.isEnabled !== false} class:secondary={settingsSvc.isEnabled === false} class="sm" onclick={() => settingsSvc && toggleServiceEnabled(settingsSvc)}>
+                {settingsSvc.isEnabled === false ? "Enable" : "Disable"}
+              </button>
+            </div>
+            <div class="dz-row">
+              <div>
+                <strong>Delete service</strong>
+                <p class="dz-hint">Remove this service from your account and wipe its data.</p>
+              </div>
+              <button class="danger sm" onclick={() => settingsSvc && handleDelete(settingsSvc)}>
+                Delete
+              </button>
+            </div>
+          </div>
+        </div>
       {:else if view === "add"}
       <ServicePicker
         bind:addMode
@@ -3049,7 +3969,7 @@
           />
 
           <nav class="settings-tabs" aria-label="Settings sections">
-            {#each SETTINGS_TABS as [id, label] (id)}
+            {#each [["general", "General"], ["services", "Services"], ["workspaces", "Workspaces"], ["appearance", "Appearance"], ["spelling", "Spelling"], ["adblock", "Ad blocking"], ["keybindings", "Keybinds"], ["sandbox", "Sandbox"], ["privacy", "Privacy"], ["backup", "Backup"], ["audit", "Audit log"], ["advanced", "Advanced"], ["updates", "Updates"], ["about", "About"]] as [id, label] (id)}
               <button
                 class="setting-tab"
                 class:on={settingsTab === id}
@@ -3143,6 +4063,72 @@
                 {saveServiceSpacing}
                 {syncSidebarWidth}
               />
+            {:else if settingsTab === "adblock"}
+              {#if adblockState && !adblockState.engine.supported}
+                <section class="settings-section" aria-labelledby="settings-adblock-unavailable">
+                  <div class="section-heading"><h3 id="settings-adblock-unavailable">Ad blocking</h3><p>Ad blocking is not available on this platform yet.</p></div>
+                </section>
+              {:else}
+                <section class="settings-section" aria-labelledby="settings-adblock-main">
+                  <div class="section-heading"><h3 id="settings-adblock-main">Ad and tracker blocking</h3><p>Blocks requests that the selected filter lists identify as advertising or tracking. Nothing about your browsing is sent anywhere; only the filter lists themselves are downloaded. Some websites may break, so each service can turn blocking off in its own settings.</p></div>
+                  <div class="settings-list">
+                    {@render appToggle("Block ads and trackers", "Applies to every service unless the service overrides it. Changes apply the next time a page loads.", "adblockEnabled", appSettings.adblockEnabled)}
+                  </div>
+                  {#if adblockState}
+                    <p class="desc" role="status">
+                      {#if adblockState.phase === "ready"}Blocking is active.
+                      {:else if adblockState.phase === "compiling"}Preparing filter rules. This can take a few seconds and happens only when the lists change.
+                      {:else if adblockState.phase === "waiting"}Waiting for the filter lists to download.
+                      {:else if adblockState.phase === "error"}Blocking could not start: {adblockState.error}
+                      {:else}Blocking is off.{/if}
+                    </p>
+                  {/if}
+                </section>
+                <section class="settings-section" aria-labelledby="settings-adblock-lists">
+                  <div class="section-heading"><h3 id="settings-adblock-lists">Filter lists</h3><p>Lists are downloaded over HTTPS, checked, and kept on this device, so blocking keeps working offline. They refresh automatically.</p></div>
+                  <div class="settings-list">
+                    <div class="spelling-language-grid" role="group" aria-label="Filter lists">
+                      {#each adblockState?.catalog ?? [] as entry (entry.id)}
+                        <label class="spelling-language">
+                          <input type="checkbox" checked={appSettings.adblockLists.includes(entry.id)} onchange={(event) => setAdblockList(entry.id, event.currentTarget.checked)} />
+                          <span>{entry.name}</span>
+                        </label>
+                      {/each}
+                    </div>
+                    {#if adblockState?.lists.length}
+                      <ul class="spelling-words" aria-label="Filter list status">
+                        {#each adblockState.lists as list (list.id)}
+                          <li><span>{list.name}<br /><small class="desc">{describeListStatus(list)}</small></span>{#if list.custom}<button class="secondary sm" aria-label={`Remove ${list.name}`} onclick={() => removeAdblockCustomList(list.url)}>Remove</button>{/if}</li>
+                        {/each}
+                      </ul>
+                    {/if}
+                    <form class="spelling-add" onsubmit={(event) => { event.preventDefault(); void addAdblockCustomList(); }}>
+                      <input class="input" type="url" aria-label="Custom filter list address" placeholder="https://example.com/list.txt" bind:value={adblockListInput} />
+                      <button class="secondary sm" type="submit" disabled={adblockBusy || !adblockListInput.trim()}>Add list</button>
+                    </form>
+                    <div><button class="secondary sm" disabled={adblockBusy || !appSettings.adblockEnabled && Object.keys(appSettings.serviceAdblock).length === 0} onclick={() => void updateAdblockListsNow()}>Update lists now</button></div>
+                    {#if adblockFeedback}<p class="desc" role="status">{adblockFeedback}</p>{/if}
+                    {#if adblockState}<p class="desc">{adblockState.engine.coverageNote}</p>{/if}
+                    {#if adblockState && !adblockState.engine.supportsCounters}<p class="desc">Blocked-request counts are not shown because this platform's web engine does not report blocked requests.</p>{/if}
+                  </div>
+                </section>
+                <section class="settings-section" aria-labelledby="settings-adblock-allowlist">
+                  <div class="section-heading"><h3 id="settings-adblock-allowlist">Never block on these sites</h3><p>Blocking is skipped while a page from one of these sites (or its subdomains) is open.</p></div>
+                  <div class="settings-list">
+                    <form class="spelling-add" onsubmit={(event) => { event.preventDefault(); void addAdblockSites(); }}>
+                      <input class="input" type="text" aria-label="Site to never block" placeholder="example.com" bind:value={adblockSiteInput} />
+                      <button class="secondary sm" type="submit" disabled={adblockBusy || !adblockSiteInput.trim()}>Add site</button>
+                    </form>
+                    {#if appSettings.adblockAllowlist.length}
+                      <ul class="spelling-words" aria-label="Sites that are never blocked">
+                        {#each appSettings.adblockAllowlist as site (site)}
+                          <li><span>{site}</span><button class="secondary sm" aria-label={`Stop allowing ${site}`} onclick={() => removeAdblockSite(site)}>Remove</button></li>
+                        {/each}
+                      </ul>
+                    {/if}
+                  </div>
+                </section>
+              {/if}
             {:else if settingsTab === "keybindings"}
               <SettingsKeybindings
                 {appSettings}
