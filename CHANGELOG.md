@@ -7,7 +7,11 @@
 - Refresh offline Flatpak sources, Nix dependency hashes and exact audit bindings while preserving reviewed security backports.
 - Complete verified v1.0.13 local Chocolatey consumption metadata and test native MSI upgrade/removal on Windows x64 and ARM64.
 
-## [1.0.13] - 2026-11-20
+- Add ad and tracker blocking on Linux (in development): filter lists are downloaded and cached on the device and applied to service webviews, with a global switch, per-service override and a site allowlist. Windows and macOS are not supported yet.
+- Add spell checking on Linux using the system WebKitGTK checker: misspellings are underlined in service text fields and the right-click menu offers corrections. Checking happens on the device only.
+- Add a Spelling settings tab with a global on/off switch, multi-language selection from installed Hunspell dictionaries, and a personal dictionary. Each service can override the on/off state and languages.
+- Add the per-service spell checking switch on Windows and macOS. Languages and the personal dictionary there stay managed by the operating system, and the Spelling tab says so. macOS now underlines misspellings by registering WebKit's spelling default before the first window is created.
+- Include the personal spelling dictionary in full backups. Older backups still restore and leave the current dictionary unchanged.
 
 - Add self-contained local Chocolatey packages from verified Windows x64/ARM64 MSI releases, without community-feed submission.
 - Preserve user data and MSI identity across native updates, Chocolatey upgrades and removal, with explicit architecture, installer integrity and conflict checks.
