@@ -129,7 +129,12 @@ test-file-drop:
 test-file-drop-fallback:
   python3 tools/service_file_drop_smoke.py --linux-fallback-only
 
+# Needs a production build (just build) and an X11 DISPLAY; downloads nothing.
 # Requires a production build and an isolated X11 display, like the toast gate.
+[unix]
+test-adblock:
+  python3 tools/adblock_smoke.py --binary src-tauri/target/release/tauridium
+
 [unix]
 test-service-menu:
   python3 tools/service_menu_smoke.py
