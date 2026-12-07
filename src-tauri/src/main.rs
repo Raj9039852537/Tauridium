@@ -2772,55 +2772,6 @@ fn validate_app_settings_value(settings: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn resolve_startup_sidebar_collapsed(settings: &Value) -> bool {
-    let default_collapsed = settings
-        .get("defaultSidebarCollapsed")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let restore_last = settings
-        .get("restoreLastSidebarStateOnStartup")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
-    let last_collapsed = settings
-        .get("sidebarCollapsed")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    if restore_last {
-        last_collapsed
-    } else {
-        default_collapsed
-    }
-}
-
-fn merge_app_settings_value(stored: &Value) -> Result<Value, String> {
-    let stored = stored
-        .as_object()
-        .ok_or_else(|| "App settings must be a JSON object".to_string())?;
-    let mut value = default_app_settings_value();
-    let base = value
-        .as_object_mut()
-        .ok_or_else(|| "Internal app settings defaults are invalid".to_string())?;
-    for (key, setting) in stored {
-        if key == "keybindings" {
-            let stored_bindings = setting
-                .as_object()
-                .ok_or_else(|| "App setting keybindings must be an object".to_string())?;
-            let default_bindings = base
-                .get_mut("keybindings")
-                .and_then(Value::as_object_mut)
-                .ok_or_else(|| "Internal app keybinding defaults are invalid".to_string())?;
-            for (action, binding) in stored_bindings {
-                default_bindings.insert(action.clone(), binding.clone());
-            }
-        } else if key != "reuseExistingSessionOnLaunch" {
-            // 0.7.8 made single-instance reuse mandatory on Windows. Ignore the
-            // retired opt-out when reading older app_settings.json files.
-            base.insert(key.clone(), setting.clone());
-        }
-    }
-    validate_app_settings_value(&value)?;
-    Ok(value)
-}
 
 fn read_app_settings_value(app: &AppHandle) -> Value {
     let stored = app_settings_path(app)
@@ -2832,108 +2783,9 @@ fn read_app_settings_value(app: &AppHandle) -> Value {
         .unwrap_or_else(default_app_settings_value)
 }
 
-fn effective_app_settings_value(app: &AppHandle) -> Value {
-    let value = read_app_settings_value(app);
-    #[cfg(all(feature = "native-distribution", not(feature = "flatpak")))]
-    {
-        let mut value = value;
-        if let Ok(enabled) = app.autolaunch().is_enabled() {
-            if let Some(object) = value.as_object_mut() {
-                object.insert("autostart".into(), Value::Bool(enabled));
-            }
-        }
-        value
-    }
-    #[cfg(any(not(feature = "native-distribution"), feature = "flatpak"))]
-    {
-        #[cfg(all(
-            target_os = "linux",
-            feature = "nix",
-            not(feature = "native-distribution"),
-            not(feature = "flatpak")
-        ))]
-        let value = {
-            let mut value = value;
-            if let Ok(enabled) = nix_autostart::is_enabled() {
-                if let Some(object) = value.as_object_mut() {
-                    object.insert("autostart".into(), Value::Bool(enabled));
-                }
-            }
-            value
-        };
-        value
-    }
-}
-
 #[cfg(any(test, all(feature = "native-distribution", not(feature = "flatpak"))))]
 fn autostart_needs_update(current: bool, desired: bool) -> bool {
     current != desired
-}
-
-fn apply_autostart_setting(app: &AppHandle, settings: &Value) -> Result<bool, String> {
-    // Native builds use the autostart plugin; Flatpak builds use the Background portal.
-    let _ = app;
-    #[cfg(any(
-        all(feature = "native-distribution", not(feature = "flatpak")),
-        all(target_os = "linux", feature = "nix"),
-        all(target_os = "linux", feature = "flatpak")
-    ))]
-    let enabled = settings
-        .get("autostart")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    #[cfg(all(feature = "native-distribution", not(feature = "flatpak")))]
-    {
-        let current = app
-            .autolaunch()
-            .is_enabled()
-            .map_err(|error| format!("Unable to inspect autostart state: {error}"))?;
-        if !autostart_needs_update(current, enabled) {
-            return Ok(current);
-        }
-        let result = if enabled {
-            app.autolaunch().enable()
-        } else {
-            app.autolaunch().disable()
-        };
-        result
-            .map(|_| enabled)
-            .map_err(|error| format!("Unable to update autostart: {error}"))
-    }
-    #[cfg(all(target_os = "linux", feature = "flatpak"))]
-    {
-        flatpak_portal::request_autostart(enabled)
-    }
-    #[cfg(all(
-        target_os = "linux",
-        feature = "nix",
-        not(feature = "native-distribution"),
-        not(feature = "flatpak")
-    ))]
-    {
-        nix_autostart::set_enabled(enabled)
-    }
-    #[cfg(all(not(target_os = "linux"), feature = "flatpak"))]
-    {
-        let _ = app;
-        let _ = settings;
-        Err("Flatpak autostart is supported only on Linux".to_string())
-    }
-}
-
-fn persist_app_settings(app: &AppHandle, state: &AppState, settings: &Value) -> Result<(), String> {
-    if let Some(path) = app_settings_path(app) {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)
-                .map_err(|error| format!("Unable to create settings directory: {error}"))?;
-        }
-        let text = serde_json::to_string_pretty(settings)
-            .map_err(|error| format!("Unable to serialize app settings: {error}"))?;
-        write_atomic(&path, &format!("{text}\n"))
-            .map_err(|error| format!("Unable to persist app settings: {error}"))?;
-    }
-    *state.settings.lock().unwrap() = settings.clone();
-    Ok(())
 }
 
 #[tauri::command]
