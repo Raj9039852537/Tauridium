@@ -1,0 +1,38 @@
+
+name: Repair Cargo Lockfile
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repair:
+    name: Regenerate Cargo.lock
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Regenerate Cargo.lock
+        shell: pwsh
+        run: |
+          cargo generate-lockfile --manifest-path src-tauri/Cargo.toml
+
+      - name: Verify lockfile consistency
+        run: cargo metadata --manifest-path src-tauri/Cargo.toml --locked --format-version 1
+
+      - name: Upload repaired lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: repaired-cargo-lock
+          path: src-tauri/Cargo.lock
+          if-no-files-found: error
