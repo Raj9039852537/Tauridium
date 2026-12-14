@@ -1,10 +1,13 @@
 <script lang="ts">  import type { AppSettings, MeUser, Service, Workspace } from "../lib/api";
   import type { Snippet } from "svelte";
+  import ServiceBookmarks from "./ServiceBookmarks.svelte";
 
   interface Props {
     activeWorkspaceName: string;
     appSettings: AppSettings;
     appVer: string;
+    /** The service on screen, whose bookmarks are listed; null on other views. */
+    bookmarkServiceId: string | null;
     me: MeUser;
     onServiceAreaDragOver: (e: DragEvent) => void;
     onServiceAreaDrop: (e: DragEvent) => Promise<void>;
@@ -21,6 +24,7 @@
     activeWorkspaceName,
     appSettings,
     appVer,
+    bookmarkServiceId,
     me,
     onServiceAreaDragOver,
     onServiceAreaDrop,
@@ -63,7 +67,12 @@
 
       <div class="svcarea" role="region" aria-label="Service list drop area" ondragover={onServiceAreaDragOver} ondrop={onServiceAreaDrop}>
         <div class="svclist">
-          {#each visibleServices as s (s.id)}{@render row(s)}{/each}
+          {#each visibleServices as s (s.id)}
+            {@render row(s)}
+            {#if s.id === bookmarkServiceId}
+              <ServiceBookmarks serviceId={s.id} collapsed={appSettings.sidebarCollapsed} />
+            {/if}
+          {/each}
         </div>
       </div>
 

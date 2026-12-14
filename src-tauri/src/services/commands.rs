@@ -304,6 +304,7 @@ pub(crate) async fn delete_service(
     close_service_ids(&app, &state, std::slice::from_ref(&service_id));
     state.flags.lock().unwrap().remove(&service_id);
     icons::remove_cached(&app, &service_id);
+    crate::bookmarks::forget(&app, &service_id);
     // Isolated services own their storage and can be purged safely. Shared sandbox data
     // belongs to the sandbox, so deleting one member must not sign out the remaining members.
     if sandbox_id.is_none() {

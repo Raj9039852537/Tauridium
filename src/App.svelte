@@ -3002,6 +3002,7 @@
       {activeWorkspaceName}
       {appSettings}
       {appVer}
+      bookmarkServiceId={view === "service" && activeService && !serviceLoadError && ownValue(statusMap, activeService.id) === "ready" ? activeService.id : null}
       {me}
       {onServiceAreaDragOver}
       {onServiceAreaDrop}

@@ -4,6 +4,7 @@ mod adblock;
 mod app_settings;
 mod audit;
 mod backup;
+mod bookmarks;
 mod browser_privacy;
 mod credentials;
 mod distribution;
@@ -2644,6 +2645,7 @@ fn main() {
         .manage(adblock::Adblock::default())
         .manage(extensions::Extensions::default())
         .manage(userscripts::Userscripts::default())
+        .manage(bookmarks::Bookmarks::default())
         .manage(service_menu::ServiceMenuState::default())
         .manage(window_chrome::WindowChromeState::default())
         .setup(move |app| {
@@ -3016,6 +3018,10 @@ fn main() {
             extensions::set_extension_enabled,
             extensions::remove_extension,
             extensions::open_extension_page,
+            bookmarks::get_bookmarks,
+            bookmarks::save_bookmark,
+            bookmarks::remove_bookmark,
+            bookmarks::open_bookmark,
             userscripts::get_userscripts,
             userscripts::save_userscript,
             userscripts::import_userscript,
