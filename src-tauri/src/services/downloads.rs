@@ -186,7 +186,7 @@ pub(super) fn suggested_download_filename(destination: &Path, url: &Url) -> Stri
         .unwrap_or_else(|| sanitize_download_filename(&download_filename(url)))
 }
 
-pub(super) fn effective_download_directory(app: &AppHandle, configured: &str) -> PathBuf {
+pub(crate) fn effective_download_directory(app: &AppHandle, configured: &str) -> PathBuf {
     let configured = configured.trim();
     if !configured.is_empty() {
         let path = PathBuf::from(configured);

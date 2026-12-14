@@ -1,4 +1,4 @@
-//! Reveal a completed download, without opening its contents or accepting UI paths.
+//! Reveal or open a completed download, never accepting paths from the UI.
 use serde::Serialize;
 use std::path::Path;
 
@@ -9,6 +9,7 @@ mod linux;
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Outcome {
     Shown,
+    Opened,
     #[cfg(windows)]
     FolderOpened,
     #[cfg(target_os = "linux")]
@@ -22,6 +23,103 @@ pub(crate) enum Failure {
     Stale,
     Missing,
     Unavailable,
+    /// The file could run code, so it is only ever revealed.
+    Blocked,
+}
+
+/// Types the desktop would execute or install rather than display.
+const RUNNABLE: &[&str] = &[
+    "action",
+    "app",
+    "appimage",
+    "application",
+    "appref-ms",
+    "appx",
+    "appxbundle",
+    "bat",
+    "bin",
+    "cmd",
+    "com",
+    "command",
+    "cpl",
+    "deb",
+    "desktop",
+    "diagcab",
+    "dll",
+    "exe",
+    "gadget",
+    "hta",
+    "inf",
+    "iso",
+    "img",
+    "jar",
+    "jnlp",
+    "js",
+    "jse",
+    "lnk",
+    "msc",
+    "msi",
+    "msix",
+    "msixbundle",
+    "msp",
+    "mst",
+    "pif",
+    "pkg",
+    "ps1",
+    "ps1xml",
+    "psm1",
+    "py",
+    "pyw",
+    "reg",
+    "rpm",
+    "run",
+    "scf",
+    "scr",
+    "sct",
+    "settingcontent-ms",
+    "sh",
+    "url",
+    "vb",
+    "vbe",
+    "vbs",
+    "vhd",
+    "vhdx",
+    "website",
+    "wsc",
+    "wsf",
+    "wsh",
+    "xll",
+];
+
+fn runnable(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    // Windows ignores trailing dots and spaces when resolving a name.
+    name.trim_end_matches(['.', ' '])
+        .rsplit_once('.')
+        .is_some_and(|(_, extension)| RUNNABLE.contains(&extension))
+}
+
+/// Open a downloaded document with its default application.
+pub(crate) fn open(path: &Path) -> Result<Outcome, Failure> {
+    validate(path)?;
+    if runnable(path) {
+        return Err(Failure::Blocked);
+    }
+    // The Flatpak portal helper accepts web addresses, not files.
+    if crate::distribution::is_flatpak() {
+        return Err(Failure::Unavailable);
+    }
+    open_path(path)?;
+    Ok(Outcome::Opened)
+}
+
+/// Hand an existing path to the desktop shell.
+pub(crate) fn open_path(path: &Path) -> Result<(), Failure> {
+    crate::open_external(path.to_str().ok_or(Failure::Unavailable)?)
+        .map_err(|_| Failure::Unavailable)
 }
 
 fn validate(path: &Path) -> Result<(), Failure> {
@@ -100,6 +198,26 @@ mod tests {
         assert_eq!(validate(&file), Ok(()));
         std::fs::remove_file(&file).unwrap();
         assert_eq!(validate(&file), Err(Failure::Missing));
+    }
+
+    #[test]
+    fn files_that_could_run_are_never_opened() {
+        let root = tempfile::tempdir().unwrap();
+        for name in [
+            "setup.EXE",
+            "a.pdf.bat",
+            "script.ps1",
+            "link.lnk",
+            "app.AppImage",
+        ] {
+            let file = root.path().join(name);
+            std::fs::write(&file, "synthetic data").unwrap();
+            assert_eq!(open(&file), Err(Failure::Blocked), "{name}");
+        }
+        assert!(runnable(Path::new("/x/tool.exe. . ")));
+        for name in ["report.pdf", "photo.jpg", "archive.zip", "README", "exe"] {
+            assert!(!runnable(Path::new(name)), "{name}");
+        }
     }
 
     #[cfg(unix)]

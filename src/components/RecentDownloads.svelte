@@ -2,7 +2,7 @@
   import { listen, type UnlistenFn } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
   import {
-    clearRecentDownloads, getRecentDownloads, revealRecentDownload, setRecentDownloadRetention,
+    clearRecentDownloads, getRecentDownloads, openDownloadsFolder, openRecentDownload, revealRecentDownload, setRecentDownloadRetention,
     type RecentDownload, type RecentDownloadsSnapshot,
   } from "../lib/api";
   import { downloadRevealFailure, downloadRevealStatus } from "../lib/downloadReveal";
@@ -77,6 +77,34 @@
     }
   }
 
+  async function open(item: RecentDownload) {
+    if (clearing || savingRetention || revealingId !== null || !item.canShowInFolder) return;
+    revealingId = item.id;
+    feedback = null;
+    try {
+      const outcome = await openRecentDownload(item.id);
+      if (active) feedback = { text: downloadRevealStatus(outcome), error: false };
+    } catch (error) {
+      if (active) {
+        const text = error === "unavailable"
+          ? "Unable to open this file. Use Show in folder."
+          : downloadRevealFailure(error, "This download is no longer in the list.");
+        feedback = { text, error: true };
+      }
+    } finally {
+      revealingId = null;
+    }
+  }
+
+  async function openFolder() {
+    feedback = null;
+    try {
+      await openDownloadsFolder();
+    } catch {
+      if (active) feedback = { text: "Unable to open the downloads folder.", error: true };
+    }
+  }
+
   async function clear() {
     if (clearing || savingRetention || revealingId !== null || (!items.length && !snapshot?.storageProblem)) return;
     clearing = true;
@@ -135,9 +163,11 @@
       <li>
         <bdi>{item.filename}</bdi>
         {#if item.canShowInFolder}
+          <button type="button" aria-label={"Open: " + item.filename}
+            disabled={clearing || savingRetention || revealingId !== null} onclick={() => open(item)}>Open</button>
           <button type="button" aria-label={"Show in folder: " + item.filename}
             disabled={clearing || savingRetention || revealingId !== null} onclick={() => reveal(item)}>
-            {revealingId === item.id ? "Showing…" : "Show in folder"}
+            Show in folder
           </button>
         {:else}
           <span class="unavailable">Saved location unavailable</span>
@@ -184,6 +214,7 @@
       {:else}
         <p>Downloads are listed for this session only.</p>
       {/if}
+      <button type="button" onclick={openFolder}>Open downloads folder</button>
       {#if items.length || snapshot.storageProblem}
         <button type="button" disabled={clearing || savingRetention || revealingId !== null} onclick={clear}>Clear list</button>
       {/if}

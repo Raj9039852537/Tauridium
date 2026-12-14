@@ -3,7 +3,7 @@
 pub(crate) mod badges;
 pub(crate) mod commands;
 mod creation;
-mod downloads;
+pub(crate) mod downloads;
 pub(crate) mod lifecycle;
 pub(crate) mod navigation;
 mod shortcuts;
@@ -17,6 +17,8 @@ pub(crate) use creation::ServiceCreations;
 pub(crate) use lifecycle::refresh_inactive_service_visibility;
 pub(crate) use lifecycle::{hide_service_webviews, service_rect, service_toast_overlay_script};
 pub(crate) use shortcuts::SHORTCUT_ACTIONS;
+#[cfg(windows)]
+pub(crate) use webview::open_service_profile;
 
 #[cfg(test)]
 mod tests;
