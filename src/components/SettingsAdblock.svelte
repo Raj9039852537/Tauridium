@@ -1,14 +1,24 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { getAdblock, setAdblock, updateFilterLists, type AdblockConfig, type AdblockStatus } from "../lib/blocking";
+  import { open } from "@tauri-apps/plugin-dialog";
+  import { getAdblock, getHiddenElements, importFilterList, restoreHiddenElement, setAdblock, updateFilterLists, type AdblockConfig, type AdblockStatus, type HiddenElement } from "../lib/blocking";
   import "./settingsPanel.css";
 
-  let { services }: { services: { id: string; name: string }[] } = $props();
+  let { services, pickElement }: {
+    services: { id: string; name: string }[];
+    pickElement: (serviceId: string) => void;
+  } = $props();
+  let hidden = $state<HiddenElement[]>([]);
 
   const LISTS = [
     ["builtin", "Built-in (from Sift)", "Common ad and tracker domains, YouTube and SoundCloud rules."],
     ["easylist", "EasyList", "Large community ad list. Downloaded from easylist.to."],
     ["easyprivacy", "EasyPrivacy", "Large community tracker list. Downloaded from easylist.to."],
+    ["ublock-filters", "uBlock filters", "Downloaded from ublockorigin.github.io."],
+    ["ublock-privacy", "uBlock privacy", "Downloaded from ublockorigin.github.io."],
+    ["ublock-badware", "uBlock badware risks", "Downloaded from ublockorigin.github.io."],
+    ["adguard-base", "AdGuard Base", "Downloaded from filters.adtidy.org."],
+    ["fanboy-annoyance", "Fanboy Annoyances", "Downloaded from secure.fanboy.co.za."],
   ] as const;
 
   let status = $state<AdblockStatus | null>(null);
@@ -45,7 +55,20 @@
     return on ? [...list, value] : list.filter((entry) => entry !== value);
   }
 
-  onMount(() => { void run(getAdblock); });
+  async function importList() {
+    const path = await open({ multiple: false, directory: false, filters: [{ name: "Filter list", extensions: ["txt"] }] });
+    if (typeof path === "string") await run(() => importFilterList(path));
+  }
+
+  async function restore(item: HiddenElement) {
+    try { hidden = await restoreHiddenElement(item.host, item.selector); }
+    catch (error) { failure = String(error); }
+  }
+
+  onMount(() => {
+    void run(getAdblock);
+    getHiddenElements().then((items) => { hidden = items; }, (error) => { failure = String(error); });
+  });
 </script>
 
 <section class="blocking" aria-busy={busy} aria-label="Ad blocking">
@@ -84,7 +107,29 @@
       <button type="button" disabled={busy}
         onclick={() => save({ customListUrls: urls.split("\n"), customRules: rules })}>Save lists and rules</button>
       <button type="button" disabled={busy} onclick={() => run(updateFilterLists)}>Update downloaded lists</button>
+      <button type="button" disabled={busy} onclick={importList}>Import list file…</button>
     </div>
+    {#each status.config.localLists as list (list.id)}
+      <div class="card">
+        <span class="grow">{list.name}</span>
+        <button type="button" disabled={busy}
+          onclick={() => save({ localLists: status!.config.localLists.filter((entry) => entry.id !== list.id) })}>Remove</button>
+      </div>
+    {/each}
+
+    <h3>Hidden elements</h3>
+    <p>Pick parts of a page to hide them permanently on that site.</p>
+    <div>
+      {#each services as service (service.id)}
+        <button type="button" disabled={!status.supported} onclick={() => pickElement(service.id)}>Pick in {service.name}</button>
+      {/each}
+    </div>
+    {#each hidden as item (item.host + item.selector)}
+      <div class="card">
+        <span class="grow">{item.label || item.selector}<br /><small>{item.host}</small></span>
+        <button type="button" onclick={() => restore(item)}>Restore</button>
+      </div>
+    {/each}
 
     <h3>Services</h3>
     <p>Turn blocking off for a service that misbehaves.</p>

@@ -83,6 +83,86 @@ fn crx_payload(bytes: &[u8]) -> Result<&[u8], String> {
         .ok_or_else(|| "The extension package is truncated".into())
 }
 
+fn varint(bytes: &[u8], at: &mut usize) -> Option<u64> {
+    let mut value = 0u64;
+    for shift in (0..64).step_by(7) {
+        let byte = *bytes.get(*at)?;
+        *at += 1;
+        value |= u64::from(byte & 0x7f) << shift;
+        if byte & 0x80 == 0 {
+            return Some(value);
+        }
+    }
+    None
+}
+
+/// Length-delimited fields of a protobuf message.
+fn fields(bytes: &[u8]) -> Vec<(u64, &[u8])> {
+    let mut found = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        let Some(key) = varint(bytes, &mut at) else {
+            break;
+        };
+        match key & 7 {
+            0 => {
+                if varint(bytes, &mut at).is_none() {
+                    break;
+                }
+            }
+            2 => {
+                let Some(data) = varint(bytes, &mut at)
+                    .and_then(|len| usize::try_from(len).ok())
+                    .and_then(|len| bytes.get(at..at.checked_add(len)?))
+                else {
+                    break;
+                };
+                at += data.len();
+                found.push((key >> 3, data));
+            }
+            _ => break,
+        }
+    }
+    found
+}
+
+fn id_of_key(key: &[u8]) -> String {
+    Sha256::digest(key)[..16]
+        .iter()
+        .flat_map(|b| [b >> 4, b & 0x0f])
+        .map(|nibble| char::from(b'a' + nibble))
+        .collect()
+}
+
+/// Write the package's public key into the manifest, so the unpacked copy keeps
+/// its Web Store identifier wherever the folder lives.
+pub(crate) fn inject_key(bytes: &[u8], dir: &Path, id: &str) -> Result<(), String> {
+    let payload = crx_payload(bytes)?.len();
+    let header = &bytes[12..bytes.len() - payload];
+    let Some(key) = fields(header)
+        .into_iter()
+        .filter(|(field, _)| matches!(field, 2 | 3))
+        .filter_map(|(_, proof)| fields(proof).into_iter().find(|(f, _)| *f == 1))
+        .map(|(_, key)| key)
+        .find(|key| id_of_key(key) == id)
+    else {
+        return Ok(());
+    };
+    let path = dir.join("manifest.json");
+    let Some(mut manifest) = json(&path) else {
+        return Ok(());
+    };
+    let Some(object) = manifest.as_object_mut() else {
+        return Ok(());
+    };
+    object.entry("key").or_insert_with(|| {
+        use base64::Engine as _;
+        Value::String(base64::engine::general_purpose::STANDARD.encode(key))
+    });
+    let text = serde_json::to_vec_pretty(&manifest).map_err(|e| e.to_string())?;
+    fs::write(path, text).map_err(|e| e.to_string())
+}
+
 pub(crate) fn unpack_crx(bytes: &[u8], target: &Path) -> Result<(), String> {
     let mut archive = zip::ZipArchive::new(Cursor::new(crx_payload(bytes)?))
         .map_err(|e| format!("The extension archive is damaged: {e}"))?;

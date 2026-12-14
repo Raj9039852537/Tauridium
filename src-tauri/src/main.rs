@@ -474,6 +474,13 @@ fn build_native_application_menu(
             &PredefinedMenuItem::separator(app)?,
             &toggle_sidebar,
             &MenuItem::with_id(app, "open-downloads", "Downloads", true, None::<&str>)?,
+            &MenuItem::with_id(
+                app,
+                "hide-element",
+                "Hide Page Element…",
+                true,
+                None::<&str>,
+            )?,
             &devtools,
         ],
     )?;
@@ -2822,6 +2829,9 @@ fn main() {
                             show_main(app);
                             let _ = app.emit("open-downloads", ());
                         }
+                        "hide-element" => {
+                            let _ = app.emit("hide-element", ());
+                        }
                         "open-about" => {
                             let state = app.state::<AppState>();
                             hide_service_webviews(app, &state);
@@ -2994,6 +3004,10 @@ fn main() {
             adblock::get_adblock,
             adblock::set_adblock,
             adblock::update_filter_lists,
+            adblock::import_filter_list,
+            adblock::get_hidden_elements,
+            adblock::restore_hidden_element,
+            adblock::start_element_picker,
             extensions::get_extensions,
             extensions::install_extension_from_store,
             extensions::install_extension_from_folder,

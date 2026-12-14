@@ -118,3 +118,33 @@ fn commands_are_shell_only() {
         ));
     }
 }
+
+#[test]
+fn the_package_key_fixes_the_identifier() {
+    use sha2::{Digest, Sha256};
+    let key = b"public key bytes";
+    let id: String = Sha256::digest(key)[..16]
+        .iter()
+        .flat_map(|b| [b >> 4, b & 0x0f])
+        .map(|n| char::from(b'a' + n))
+        .collect();
+    // CrxFileHeader { sha256_with_rsa(2) { public_key(1) } }
+    let mut proof = vec![0x0a, key.len() as u8];
+    proof.extend_from_slice(key);
+    let mut header = vec![0x12, proof.len() as u8];
+    header.extend(proof);
+    let mut crx = b"Cr24".to_vec();
+    crx.extend(3u32.to_le_bytes());
+    crx.extend((header.len() as u32).to_le_bytes());
+    crx.extend(header);
+    crx.extend(b"PK");
+    let dir = tempfile::tempdir().unwrap();
+    let manifest = dir.path().join("manifest.json");
+    std::fs::write(&manifest, r#"{"name":"a"}"#).unwrap();
+    super::package::inject_key(&crx, dir.path(), &"a".repeat(32)).unwrap();
+    assert!(!std::fs::read_to_string(&manifest).unwrap().contains("key"));
+    super::package::inject_key(&crx, dir.path(), &id).unwrap();
+    assert!(std::fs::read_to_string(&manifest)
+        .unwrap()
+        .contains("\"key\""));
+}

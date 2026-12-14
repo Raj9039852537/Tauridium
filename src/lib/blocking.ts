@@ -4,6 +4,7 @@ export interface AdblockConfig {
   enabled: boolean;
   lists: string[];
   customListUrls: string[];
+  localLists: { id: string; name: string }[];
   customRules: string;
   disabledServices: string[];
 }
@@ -35,6 +36,19 @@ export interface ExtensionListing {
 export const getAdblock = () => invoke<AdblockStatus>("get_adblock");
 export const setAdblock = (config: AdblockConfig) => invoke<AdblockStatus>("set_adblock", { config });
 export const updateFilterLists = () => invoke<AdblockStatus>("update_filter_lists");
+
+export interface HiddenElement {
+  host: string;
+  selector: string;
+  label: string;
+}
+
+export const importFilterList = (path: string) => invoke<AdblockStatus>("import_filter_list", { path });
+export const getHiddenElements = () => invoke<HiddenElement[]>("get_hidden_elements");
+export const restoreHiddenElement = (host: string, selector: string) =>
+  invoke<HiddenElement[]>("restore_hidden_element", { host, selector });
+export const startElementPicker = (serviceId: string) =>
+  invoke<void>("start_element_picker", { serviceId });
 
 export const getExtensions = () => invoke<ExtensionListing>("get_extensions");
 export const installExtensionFromStore = (input: string) =>

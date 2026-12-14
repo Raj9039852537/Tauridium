@@ -252,6 +252,26 @@ pub(crate) fn close_pages(app: &AppHandle) {
 
 /// Show an extension's own page in a separate, unprivileged window that shares
 /// the profile of an open service.
+/// The environment is handed back to Tauri, which only uses it on the UI thread.
+struct Environment(ICoreWebView2Environment);
+// SAFETY: The pointer is moved, never called, outside the UI thread.
+unsafe impl Send for Environment {}
+
+fn service_environment(app: &AppHandle, service_id: &str) -> Result<Environment, String> {
+    let service = app
+        .get_webview(&format!("svc-{service_id}"))
+        .ok_or("Open a service first, then try again")?;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    service
+        .with_webview(move |platform| {
+            let _ = sender.send(Environment(platform.environment()));
+        })
+        .map_err(|error| error.to_string())?;
+    receiver
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .map_err(|_| "The service did not respond".into())
+}
+
 pub(crate) fn open_page(
     app: &AppHandle,
     service_id: &str,
@@ -267,15 +287,16 @@ pub(crate) fn open_page(
     // A closing window keeps its label briefly, so every window gets a new one.
     let label = format!("{PAGE_PREFIX}{}", SEQUENCE.fetch_add(1, Ordering::Relaxed));
     let extension_id = native_id.to_owned();
-    // Wry derives some environment arguments from the initial address, and they
-    // must equal the service's, so start with a web address and replace it.
-    let placeholder =
-        Url::parse("https://extension.invalid/").map_err(|error| error.to_string())?;
+    // WebView2 rejects a second environment on a profile folder unless every
+    // option matches (0x8007139F), so use the service's own environment.
+    let environment = service_environment(app, service_id)?;
+    let placeholder = Url::parse("about:blank").map_err(|error| error.to_string())?;
     let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(placeholder))
         .title(name)
         .inner_size(960.0, 720.0)
         .data_directory(directory)
         .browser_extensions_enabled(true)
+        .with_environment(environment.0)
         .on_navigation(move |url| match url.scheme() {
             "chrome-extension" => url.host_str() == Some(extension_id.as_str()),
             _ => crate::ipc_security::service_navigation_allowed(url),

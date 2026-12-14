@@ -129,7 +129,12 @@ impl Extensions {
                     registry.retired.retain(|_, retired| retired != &native_id);
                     if let Some(extension) = registry.extensions.iter_mut().find(|e| e.id == folder)
                     {
-                        extension.native_id = Some(native_id);
+                        // Profiles may still hold the copy under its old identifier.
+                        if let Some(old) = extension.native_id.replace(native_id.clone()) {
+                            if old != native_id {
+                                registry.retired.insert(folder.to_owned(), old);
+                            }
+                        }
                     }
                     Ok(())
                 });
@@ -302,9 +307,11 @@ pub(crate) async fn install_extension_from_store(
     }
     let id = package::store_id(&input)
         .ok_or("Paste a Chrome Web Store link or a 32-letter extension ID")?;
+    // The store refuses packages that need a newer engine than the one named.
+    let version = tauri::webview_version().unwrap_or_else(|_| "140.0.0.0".into());
     let url = format!(
         "https://clients2.google.com/service/update2/crx?response=redirect\
-         &prodversion=140.0.0.0&acceptformat=crx3&x=id%3D{id}%26installsource%3Dondemand%26uc"
+         &os=win&arch=x64&os_arch=x86_64&prod=chromecrx&prodversion={version}&acceptformat=crx3&x=id%3D{id}%26installsource%3Dondemand%26uc"
     );
     let response = HTTP
         .get(url)
@@ -322,6 +329,7 @@ pub(crate) async fn install_extension_from_store(
     tauri::async_runtime::spawn_blocking(move || {
         let staging = package::staging(&root)?;
         let result = package::unpack_crx(&bytes, &staging)
+            .and_then(|()| package::inject_key(&bytes, &staging, &id))
             .and_then(|()| package::manifest(&staging))
             .and_then(|manifest| {
                 handle
