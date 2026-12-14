@@ -306,17 +306,19 @@ impl InnerWebView {
     // Environment options must stay identical for every view sharing a data directory.
     let relax_tracking =
       pl_attrs.additional_browser_args.as_deref() == Some("--tauridium-relax-tracking-prevention");
-    let is_remote_http = attributes
-      .url
-      .as_deref()
-      .and_then(|url| url.parse::<http::Uri>().ok())
-      .is_some_and(|uri| {
-        matches!(uri.scheme_str(), Some("http" | "https"))
-          && !matches!(
-            uri.host(),
-            Some("tauri.localhost" | "asset.localhost" | "ipc.localhost")
-          )
-      });
+    // Tauridium starts remote services at about:blank before navigating them.
+    let is_remote_http = attributes.url.as_deref() == Some("about:blank")
+      || attributes
+        .url
+        .as_deref()
+        .and_then(|url| url.parse::<http::Uri>().ok())
+        .is_some_and(|uri| {
+          matches!(uri.scheme_str(), Some("http" | "https"))
+            && !matches!(
+              uri.host(),
+              Some("tauri.localhost" | "asset.localhost" | "ipc.localhost")
+            )
+        });
     let provided_args = pl_attrs.additional_browser_args.filter(|_| !relax_tracking);
     let additional_browser_args = provided_args.unwrap_or_else(|| {
       // remove "mini menu" - See https://github.com/tauri-apps/wry/issues/535

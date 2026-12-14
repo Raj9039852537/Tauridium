@@ -22,6 +22,8 @@
   import SettingsAppearance from "./components/SettingsAppearance.svelte";
   import SettingsKeybindings from "./components/SettingsKeybindings.svelte";
   import SettingsSandbox from "./components/SettingsSandbox.svelte";
+  import SettingsAdblock from "./components/SettingsAdblock.svelte";
+  import SettingsExtensions from "./components/SettingsExtensions.svelte";
   import SettingsPrivacy from "./components/SettingsPrivacy.svelte";
   import SettingsBackup from "./components/SettingsBackup.svelte";
   import SettingsAudit from "./components/SettingsAudit.svelte";
@@ -134,7 +136,7 @@
     get services() { return services; },
     set services(value: Service[]) { services = value; },
     get settingsTab() { return settingsTab; },
-    set settingsTab(value: "general" | "services" | "workspaces" | "appearance" | "keybindings" | "sandbox" | "privacy" | "backup" | "audit" | "advanced" | "updates" | "about") { settingsTab = value; },
+    set settingsTab(value: SettingsTab) { settingsTab = value; },
     get showServiceSettingsSaved() { return showServiceSettingsSaved; },
     get showToast() { return showToast; },
     get sortedWorkspaces() { return sortedWorkspaces; },
@@ -685,6 +687,7 @@
     listen("open-add-service", openAdd);
     listen("open-add-workspace", openAddWorkspace);
     listen("open-about", openAbout);
+    listen("open-downloads", openRecentDownloads);
     listen("sign-out", handleLogout);
     listen<string>("shortcut-action", (event) => executeShortcutAction(event.payload as KeybindingAction));
     window.addEventListener("keydown", handleGlobalKeydown, true);
@@ -3075,9 +3078,12 @@
         {setRecipeName}
       />
       {:else if view === "downloads"}
-        <div class="panel downloads-panel">
-          <RecentDownloads onclose={backToService} />
-          {#if error}<p class="error">{error}</p>{/if}
+        <div class="downloads-backdrop" role="presentation"
+          onclick={(event) => { if (event.target === event.currentTarget) backToService(); }}>
+          <div class="panel downloads-panel" role="dialog" aria-labelledby="recent-downloads-title">
+            <RecentDownloads onclose={backToService} />
+            {#if error}<p class="error">{error}</p>{/if}
+          </div>
         </div>
       {:else if view === "appSettings"}
         <div class="panel settings-panel">
@@ -3225,6 +3231,10 @@
                 {serviceSandboxId}
                 {services}
               />
+            {:else if settingsTab === "adblock"}
+              <SettingsAdblock {services} />
+            {:else if settingsTab === "extensions"}
+              <SettingsExtensions serviceId={activeId} />
             {:else if settingsTab === "privacy"}
               <SettingsPrivacy
                 {appSettings}
@@ -3382,7 +3392,11 @@
     display: flex; flex-direction: column; gap: 14px;
   }
   .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-  .downloads-panel { min-height: 0; min-width: 0; }
+  .downloads-backdrop {
+    display: flex; justify-content: center; align-items: flex-start; align-self: stretch;
+    width: 100%; height: 100%; overflow: auto; background: rgb(0 0 0 / 0.45);
+  }
+  .downloads-panel { min-height: 0; min-width: 0; max-height: calc(100% - 80px); overflow: auto; box-shadow: 0 18px 48px rgb(0 0 0 / 0.35); }
   .panel-head h2 { margin: 0; font-size: 18px; }
 
   .settings-panel {

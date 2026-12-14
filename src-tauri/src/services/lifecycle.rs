@@ -410,6 +410,8 @@ pub(crate) fn set_sidebar_width(app: AppHandle, state: State<'_, AppState>, widt
 
 #[tauri::command]
 pub(crate) fn close_services(app: AppHandle, state: State<'_, AppState>) {
+    #[cfg(windows)]
+    crate::extensions::windows::close_pages(&app);
     state.creations.cancel_all();
     *state.desired_active.lock().unwrap() = None;
     let created: Vec<String> = state.created.lock().unwrap().drain().collect();

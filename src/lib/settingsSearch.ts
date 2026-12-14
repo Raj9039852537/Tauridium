@@ -3,7 +3,7 @@ import type { KeybindingAction } from "./ui";
 export const SETTINGS_TABS = [
   ["general", "General"], ["services", "Services"], ["workspaces", "Workspaces"],
   ["appearance", "Appearance"], ["keybindings", "Keybinds"], ["sandbox", "Sandbox"],
-  ["privacy", "Privacy"], ["backup", "Backup"], ["audit", "Audit log"],
+  ["privacy", "Privacy"], ["adblock", "Ad blocking"], ["extensions", "Extensions"], ["backup", "Backup"], ["audit", "Audit log"],
   ["advanced", "Advanced"], ["updates", "Updates"], ["about", "About"],
 ] as const;
 export type SettingsTab = typeof SETTINGS_TABS[number][0];

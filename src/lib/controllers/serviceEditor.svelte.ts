@@ -24,7 +24,7 @@ export interface ServiceEditorHost {
   serviceIcons: Record<string, string>;
   readonly serviceSandboxId: (serviceId: string) => string | null;
   services: Service[];
-  settingsTab: "general" | "services" | "workspaces" | "appearance" | "keybindings" | "sandbox" | "privacy" | "backup" | "audit" | "advanced" | "updates" | "about";
+  settingsTab: import("../settingsSearch").SettingsTab;
   readonly showServiceSettingsSaved: (serviceId: string) => void;
   readonly showToast: (message: string, tone?: "default" | "success") => void;
   readonly sortedWorkspaces: Workspace[];

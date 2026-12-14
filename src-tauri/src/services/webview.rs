@@ -403,12 +403,9 @@ pub(super) async fn create_service_webview(
     let label = format!("svc-{service_id}");
     #[cfg(windows)]
     let suspension = super::suspension::windows::preference_for(state, service_id, recipe_id, &url);
+    // Start blank so blocking hooks and extensions exist before the first request.
     #[cfg(windows)]
-    let initial_url = if suspension.is_some() {
-        Url::parse("about:blank").expect("known bootstrap URL")
-    } else {
-        url.clone()
-    };
+    let initial_url = Url::parse("about:blank").expect("known bootstrap URL");
     #[cfg(not(windows))]
     let initial_url = url;
 
@@ -549,14 +546,12 @@ pub(super) async fn create_service_webview(
     badge_view.set_lifecycle_managed(suspension.is_some());
     let page_badges = Arc::clone(&badge_view);
     let page_creation = creation.clone();
-    #[cfg(windows)]
-    let observes_suspension = suspension.is_some();
     builder = builder.on_page_load(move |wv, payload| {
         if !page_creation.is_current() {
             return;
         }
         #[cfg(windows)]
-        if observes_suspension && payload.url().as_str() == "about:blank" {
+        if payload.url().as_str() == "about:blank" {
             return;
         }
         let status = match payload.event() {
@@ -688,6 +683,22 @@ pub(super) async fn create_service_webview(
     if let Some(o) = dark {
         builder = builder.initialization_script(dark_reader_init(o));
     }
+    #[cfg(windows)]
+    {
+        use crate::adblock::Adblock;
+        // Every webview sharing a profile must use the same environment options.
+        builder = builder.browser_extensions_enabled(true);
+        let youtube = host.ends_with("youtube.com") || host.ends_with("youtube-nocookie.com");
+        if youtube
+            && win
+                .app_handle()
+                .state::<Adblock>()
+                .engine_for(service_id)
+                .is_some()
+        {
+            builder = builder.initialization_script(include_str!("../adblock/youtube.js"));
+        }
+    }
     // Recheck after recipe I/O and immediately before submitting native creation.
     if let Some(outcome) = creation_blocked(state, win, service_id, creation, automatic) {
         return Ok(outcome);
@@ -728,28 +739,40 @@ pub(super) async fn create_service_webview(
         return Ok(PreloadOutcome::Complete);
     }
     #[cfg(windows)]
-    super::suspension::windows::emit_status(win.app_handle(), service_id, "waiting");
-    #[cfg(windows)]
-    if let Some(preference) = suspension {
-        if super::suspension::windows::install(
-            &webview,
-            service_id,
-            preference,
-            url.clone(),
-            Arc::clone(&badge_view),
-            creation.clone(),
-        )
-        .is_err()
-        {
-            badge_view.set_lifecycle_managed(false);
-            // Preserve availability when the platform callback cannot be scheduled.
-            if let Err(error) = webview.navigate(url) {
-                state.badges.remove([service_id]);
-                state.created.lock().unwrap().remove(service_id);
-                let _ = webview.close();
-                return Err(format!("Unable to start the service: {error}"));
-            }
+    {
+        super::suspension::windows::emit_status(win.app_handle(), service_id, "waiting");
+        if let Err(error) = crate::adblock::windows::attach(&webview, service_id) {
+            eprintln!("Unable to enable content blocking: {error}");
         }
+        let view = webview.clone();
+        let service_id = service_id.to_string();
+        let creation = creation.clone();
+        let badge_view = Arc::clone(&badge_view);
+        crate::extensions::windows::prepare(&webview, move || {
+            if !creation.is_current() {
+                return;
+            }
+            let fallback = url.clone();
+            let started = match suspension {
+                Some(preference) => super::suspension::windows::install(
+                    &view,
+                    &service_id,
+                    preference,
+                    url,
+                    Arc::clone(&badge_view),
+                    creation,
+                )
+                .or_else(|_| {
+                    // Preserve availability when the callback cannot be scheduled.
+                    badge_view.set_lifecycle_managed(false);
+                    view.navigate(fallback)
+                }),
+                None => view.navigate(url),
+            };
+            if let Err(error) = started {
+                eprintln!("Unable to start the service: {error}");
+            }
+        });
     }
     download_toast::restack(win.app_handle());
     service_menu::restack(win.app_handle());
@@ -770,4 +793,32 @@ fn creation_blocked(
         return automatic_preload_blocked(state, window, service_id);
     }
     None
+}
+
+/// Profile directory and environment flag of an open service, so another
+/// window can join that exact WebView2 environment.
+#[cfg(windows)]
+pub(crate) fn open_service_profile(
+    app: &AppHandle,
+    service_id: &str,
+) -> Result<(std::path::PathBuf, bool), String> {
+    let state = app.state::<AppState>();
+    if !state.created.lock().unwrap().contains(service_id) {
+        return Err("Open a service first, then try again".into());
+    }
+    let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let sandbox_id =
+        super::storage::sandbox_for_service(&state.settings.lock().unwrap(), service_id);
+    let target = storage_directory(&app_data, service_id, sandbox_id.as_deref())?;
+    let name = target
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("Invalid session storage name")?;
+    let directory = storage_security::prepare(&app_data, name)?;
+    let relax = browser_privacy::exception_enabled(
+        &state.tracking_prevention_startup.lock().unwrap(),
+        service_id,
+        sandbox_id.as_deref(),
+    );
+    Ok((directory, relax))
 }

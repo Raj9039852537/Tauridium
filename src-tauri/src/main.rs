@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod adblock;
 mod app_settings;
 mod audit;
 mod backup;
@@ -9,6 +10,7 @@ mod distribution;
 mod download_notifications;
 mod download_reveal;
 mod download_toast;
+mod extensions;
 #[cfg(all(target_os = "linux", feature = "flatpak"))]
 mod flatpak_portal;
 mod gtk_security;
@@ -470,6 +472,7 @@ fn build_native_application_menu(
             &reset_zoom,
             &PredefinedMenuItem::separator(app)?,
             &toggle_sidebar,
+            &MenuItem::with_id(app, "open-downloads", "Downloads", true, None::<&str>)?,
             &devtools,
         ],
     )?;
@@ -2607,6 +2610,8 @@ fn main() {
         .manage(AppState::default())
         .manage(download_toast::DownloadToastState::default())
         .manage(recent_downloads::RecentDownloads::default())
+        .manage(adblock::Adblock::default())
+        .manage(extensions::Extensions::default())
         .manage(service_menu::ServiceMenuState::default())
         .manage(window_chrome::WindowChromeState::default())
         .setup(move |app| {
@@ -2692,6 +2697,8 @@ fn main() {
                     WindowEvent::ScaleFactorChanged { .. } => { service_menu::close(&handle); reposition_active(&handle); },
                     WindowEvent::CloseRequested { api, .. } => {
                         service_menu::close(&handle);
+                        #[cfg(windows)]
+                        extensions::windows::close_pages(&handle);
                         // Persist geometry/state before either hiding to tray or allowing a real close.
                         save_main_window_state(&handle);
                         // Close to tray: hide instead of quitting; otherwise quit.
@@ -2786,6 +2793,12 @@ fn main() {
                             show_main(app);
                             let _ = app.emit("open-add-workspace", ());
                         }
+                        "open-downloads" => {
+                            let state = app.state::<AppState>();
+                            hide_service_webviews(app, &state);
+                            show_main(app);
+                            let _ = app.emit("open-downloads", ());
+                        }
                         "open-about" => {
                             let state = app.state::<AppState>();
                             hide_service_webviews(app, &state);
@@ -2864,6 +2877,7 @@ fn main() {
                 return Err(std::io::Error::other(error).into());
             }
 
+            adblock::start(app.handle());
             start_badge_poller(app.handle().clone());
             startup_diagnostics::log("primary", "tauri.setup.completed", "Tauri setup completed successfully");
             Ok(())
@@ -2952,6 +2966,17 @@ fn main() {
             recent_downloads::set_recent_download_retention,
             recent_downloads::clear_recent_downloads,
             recent_downloads::reveal_recent_download,
+            recent_downloads::open_recent_download,
+            recent_downloads::open_downloads_folder,
+            adblock::get_adblock,
+            adblock::set_adblock,
+            adblock::update_filter_lists,
+            extensions::get_extensions,
+            extensions::install_extension_from_store,
+            extensions::install_extension_from_folder,
+            extensions::set_extension_enabled,
+            extensions::remove_extension,
+            extensions::open_extension_page,
             download_toast::get_download_toast,
             download_toast::show_download_in_folder,
             download_toast::dismiss_download_toast,

@@ -1,0 +1,9 @@
+.blocking { display: flex; flex-direction: column; gap: 10px; }
+.blocking h3 { margin: 8px 0 0; font-size: 13px; font-weight: 700; color: var(--text); }
+.blocking p { margin: 0; color: var(--muted); font-size: 12.5px; line-height: 1.45; }
+.blocking .card { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 11px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--input); color: var(--text2); font-size: 14px; }
+.blocking .grow { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.blocking input[type="text"], .blocking textarea { box-sizing: border-box; width: 100%; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--border2); background: var(--input); color: var(--text); font: inherit; font-size: 13px; }
+.blocking button { padding: 6px 10px; border: 1px solid var(--border2); border-radius: 8px; background: var(--input); color: var(--text2); font: inherit; font-weight: 600; cursor: pointer; }
+.blocking button:disabled { opacity: 0.55; cursor: default; }
+.blocking .failure { color: var(--danger, #d9534f); }

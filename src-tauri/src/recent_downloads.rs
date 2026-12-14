@@ -438,6 +438,51 @@ pub(crate) async fn reveal_recent_download(
     .map_err(|_| Failure::Unavailable)?
 }
 
+#[tauri::command]
+pub(crate) async fn open_recent_download(
+    app: AppHandle,
+    webview: Webview,
+    id: u64,
+) -> Result<Outcome, Failure> {
+    require_shell(&webview)?;
+    let epoch = session_epoch(&app);
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = {
+            let state = app.state::<RecentDownloads>();
+            let history = state.history.lock().unwrap();
+            history.require_session(epoch)?;
+            history.destination(id)?
+        };
+        download_reveal::open(&path)
+    })
+    .await
+    .map_err(|_| Failure::Unavailable)?
+}
+
+/// Open the application-wide download directory.
+#[tauri::command]
+pub(crate) async fn open_downloads_folder(app: AppHandle, webview: Webview) -> Result<(), Failure> {
+    require_shell(&webview)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let configured = app
+            .state::<crate::AppState>()
+            .settings
+            .lock()
+            .unwrap()
+            .get("downloadDirectory")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let directory = crate::services::downloads::effective_download_directory(&app, &configured);
+        if !directory.is_absolute() || !directory.is_dir() {
+            return Err(Failure::Missing);
+        }
+        download_reveal::open_path(&directory)
+    })
+    .await
+    .map_err(|_| Failure::Unavailable)?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -714,6 +759,8 @@ mod tests {
             "set_recent_download_retention",
             "clear_recent_downloads",
             "reveal_recent_download",
+            "open_recent_download",
+            "open_downloads_folder",
         ] {
             assert!(crate::ipc_security::command_allowed("main", command));
             for label in [

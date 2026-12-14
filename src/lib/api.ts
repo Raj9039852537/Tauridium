@@ -22,6 +22,8 @@ export const setRecentDownloadRetention = (keepBetweenSessions: boolean) =>
   invoke<RecentDownloadsSnapshot>("set_recent_download_retention", { keepBetweenSessions });
 export const clearRecentDownloads = () => invoke<void>("clear_recent_downloads");
 export const revealRecentDownload = (id: number) => invoke<DownloadRevealOutcome>("reveal_recent_download", { id });
+export const openRecentDownload = (id: number) => invoke<DownloadRevealOutcome>("open_recent_download", { id });
+export const openDownloadsFolder = () => invoke<void>("open_downloads_folder");
 
 // Models mirror the Ferdium server API (/v1).
 export interface MeUser {

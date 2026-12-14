@@ -16,6 +16,8 @@ class BrowserPrivacyTests(unittest.TestCase):
     self.assertNotIn("msSmartScreenProtection", defaults.split("} else {", 1)[0])
     self.assertIn('provided_args = pl_attrs.additional_browser_args.filter(|_| !relax_tracking)', source)
     self.assertIn('attributes.proxy_config', source)
+    # Services bootstrap at about:blank and must keep the remote defaults.
+    self.assertIn('attributes.url.as_deref() == Some("about:blank")', source)
     self.assertIn('attributes.autoplay', source)
 
   def test_native_environment_policy_is_a_startup_snapshot_and_ui_requires_explicit_consent(self):
