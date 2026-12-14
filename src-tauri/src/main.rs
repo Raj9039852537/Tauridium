@@ -31,6 +31,7 @@ mod notification_security;
 #[cfg(any(windows, test))]
 mod pipe_security;
 mod portable;
+mod portable_mode;
 mod privacy;
 mod private_file;
 mod proton_compat;
@@ -2131,7 +2132,8 @@ struct NativeUpdateInfo {
 #[cfg(all(feature = "native-distribution", not(feature = "flatpak")))]
 #[tauri::command]
 async fn check_native_update(app: AppHandle) -> Result<Option<NativeUpdateInfo>, String> {
-    if distribution::is_preview() {
+    // The updater runs an installer, which a portable copy must not do.
+    if distribution::is_preview() || portable_mode::data_directory().is_some() {
         return Ok(None);
     }
     let updater = app
@@ -2153,6 +2155,9 @@ async fn check_native_update(app: AppHandle) -> Result<Option<NativeUpdateInfo>,
 async fn install_native_update(app: AppHandle, expected_version: String) -> Result<(), String> {
     if distribution::is_preview() {
         return Err("Update Tauridium Preview through Scoop or GitHub Releases".into());
+    }
+    if portable_mode::data_directory().is_some() {
+        return Err("Update a portable copy by replacing its program files".into());
     }
     let update = app
         .updater()
@@ -2564,6 +2569,24 @@ fn main() {
     }
     #[cfg(windows)]
     let windows_activation_target = windows_instance_coordinator.activation_target();
+
+    let mut context = tauri::generate_context!();
+    if let Some(data) = portable_mode::data_directory() {
+        match portable_mode::prepare(data, &context.config().identifier) {
+            Ok(imported) => startup_diagnostics::log(
+                "primary",
+                "portable.ready",
+                &format!("portable mode imported={imported}"),
+            ),
+            Err(error) => {
+                startup_diagnostics::report_fatal("launch", "portable.error", &error);
+                #[cfg(windows)]
+                portable_mode::show_error(&error);
+                std::process::exit(2);
+            }
+        }
+        context.config_mut().app.app_directories_override = Some(portable_mode::overrides(data));
+    }
 
     startup_diagnostics::log(
         "primary",
@@ -2986,7 +3009,7 @@ fn main() {
             ];
             handler(invoke)
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("failed to launch the Tauri application")
         .run(|_app, _event| {
             if matches!(&_event, tauri::RunEvent::Exit) {

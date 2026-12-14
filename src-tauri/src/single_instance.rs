@@ -351,12 +351,16 @@ mod windows {
     }
 
     fn mutex_name() -> Vec<u16> {
-        wide(&format!("Local\\{APP_IDENTIFIER}.instance"))
+        wide(&format!(
+            "Local\\{APP_IDENTIFIER}{}.instance",
+            crate::portable_mode::instance_suffix()
+        ))
     }
 
     fn pipe_name() -> Result<Vec<u16>, String> {
         Ok(wide(&format!(
-            r"\\.\pipe\{APP_IDENTIFIER}.session-{}.activation",
+            r"\\.\pipe\{APP_IDENTIFIER}{}.session-{}.activation",
+            crate::portable_mode::instance_suffix(),
             current_windows_session_id()?
         )))
     }

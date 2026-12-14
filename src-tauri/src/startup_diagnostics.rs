@@ -27,6 +27,9 @@ fn diagnostics_requested() -> bool {
 }
 
 fn diagnostics_root() -> PathBuf {
+    if let Some(data) = crate::portable_mode::data_directory() {
+        return data.join("local").join("diagnostics");
+    }
     dirs::data_local_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("Tauridium")
