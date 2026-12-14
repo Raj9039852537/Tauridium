@@ -81,6 +81,21 @@ fn save(root: &Path, registry: &Registry) -> Result<(), String> {
         .map_err(|error| format!("Unable to save the extension list: {error}"))
 }
 
+/// WebView2 derives an unpacked extension's identifier from its folder. After
+/// the folder is copied elsewhere, retire the old identifiers and load again.
+pub(crate) fn forget_native_ids(root: &Path) -> Result<(), String> {
+    if !root.join("registry.json").is_file() {
+        return Ok(());
+    }
+    let mut registry = load(root);
+    for extension in &mut registry.extensions {
+        if let Some(native_id) = extension.native_id.take() {
+            registry.retired.insert(extension.id.clone(), native_id);
+        }
+    }
+    save(root, &registry)
+}
+
 impl Extensions {
     pub(crate) fn snapshot(&self, root: &Path) -> Registry {
         self.registry
@@ -110,6 +125,8 @@ impl Extensions {
             Ok(native_id) => {
                 self.errors.lock().unwrap().remove(folder);
                 let _ = self.change(root, |registry| {
+                    // A manifest key keeps the identifier; it is in use again.
+                    registry.retired.retain(|_, retired| retired != &native_id);
                     if let Some(extension) = registry.extensions.iter_mut().find(|e| e.id == folder)
                     {
                         extension.native_id = Some(native_id);
