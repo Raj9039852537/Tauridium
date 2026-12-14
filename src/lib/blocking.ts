@@ -50,6 +50,28 @@ export const restoreHiddenElement = (host: string, selector: string) =>
 export const startElementPicker = (serviceId: string) =>
   invoke<void>("start_element_picker", { serviceId });
 
+export interface UserscriptItem {
+  id: string;
+  name: string;
+  version: string;
+  enabled: boolean;
+  source: string;
+  warnings: string[];
+}
+
+export interface UserscriptListing {
+  supported: boolean;
+  items: UserscriptItem[];
+}
+
+export const getUserscripts = () => invoke<UserscriptListing>("get_userscripts");
+export const saveUserscript = (id: string | null, source: string) =>
+  invoke<UserscriptListing>("save_userscript", { id, source });
+export const importUserscript = (path: string) => invoke<UserscriptListing>("import_userscript", { path });
+export const setUserscriptEnabled = (id: string, enabled: boolean) =>
+  invoke<UserscriptListing>("set_userscript_enabled", { id, enabled });
+export const removeUserscript = (id: string) => invoke<UserscriptListing>("remove_userscript", { id });
+
 export const getExtensions = () => invoke<ExtensionListing>("get_extensions");
 export const installExtensionFromStore = (input: string) =>
   invoke<ExtensionListing>("install_extension_from_store", { input });
