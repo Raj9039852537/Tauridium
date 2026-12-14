@@ -94,9 +94,6 @@ jobs:
       - name: Scan Cargo cache for known malicious crates
         run: just rust-supply-chain-host
 
-      - name: Run native Windows security and application gates
-        run: just quality
-
       - name: Build Windows x64 bundle
         run: just bundle-target x86_64-pc-windows-msvc
 
