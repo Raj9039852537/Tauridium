@@ -739,6 +739,10 @@ pub(super) async fn create_service_webview(
         return Ok(PreloadOutcome::Complete);
     }
     #[cfg(windows)]
+    if let Err(error) = crate::userscripts::windows::attach(&webview) {
+        eprintln!("Unable to enable userscripts for service {service_id}: {error}");
+    }
+    #[cfg(windows)]
     {
         super::suspension::windows::emit_status(win.app_handle(), service_id, "waiting");
         if let Err(error) = crate::adblock::windows::attach(&webview, service_id) {

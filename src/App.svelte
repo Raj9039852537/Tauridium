@@ -25,6 +25,7 @@
   import SettingsAdblock from "./components/SettingsAdblock.svelte";
   import { startElementPicker } from "./lib/blocking";
   import SettingsExtensions from "./components/SettingsExtensions.svelte";
+  import SettingsUserscripts from "./components/SettingsUserscripts.svelte";
   import SettingsPrivacy from "./components/SettingsPrivacy.svelte";
   import SettingsBackup from "./components/SettingsBackup.svelte";
   import SettingsAudit from "./components/SettingsAudit.svelte";
@@ -3255,6 +3256,7 @@
               <SettingsAdblock {services} {pickElement} />
             {:else if settingsTab === "extensions"}
               <SettingsExtensions serviceId={activeId} />
+              <SettingsUserscripts />
             {:else if settingsTab === "privacy"}
               <SettingsPrivacy
                 {appSettings}

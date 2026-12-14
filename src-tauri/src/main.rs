@@ -46,6 +46,7 @@ mod single_instance;
 mod startup_diagnostics;
 mod storage_security;
 mod support_information;
+mod userscripts;
 mod window_chrome;
 use window_chrome::{focus_window_content, get_window_chrome, open_window_menu};
 #[cfg(windows)]
@@ -2642,6 +2643,7 @@ fn main() {
         .manage(recent_downloads::RecentDownloads::default())
         .manage(adblock::Adblock::default())
         .manage(extensions::Extensions::default())
+        .manage(userscripts::Userscripts::default())
         .manage(service_menu::ServiceMenuState::default())
         .manage(window_chrome::WindowChromeState::default())
         .setup(move |app| {
@@ -3014,6 +3016,11 @@ fn main() {
             extensions::set_extension_enabled,
             extensions::remove_extension,
             extensions::open_extension_page,
+            userscripts::get_userscripts,
+            userscripts::save_userscript,
+            userscripts::import_userscript,
+            userscripts::set_userscript_enabled,
+            userscripts::remove_userscript,
             download_toast::get_download_toast,
             download_toast::show_download_in_folder,
             download_toast::dismiss_download_toast,
