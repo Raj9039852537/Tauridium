@@ -59,11 +59,11 @@
     <div>
       <button type="button" disabled={busy || !input.trim()}
         onclick={() => run(() => installExtensionFromStore(input), "Installed. Reload open services.")}>Install</button>
-      <button type="button" disabled={busy} onclick={chooseFolder}>Load unpacked folder…</button>
+      <button type="button" disabled={busy} onclick={chooseFolder}>Load unpacked folderâ€¦</button>
       <button type="button" disabled={busy} onclick={() => run(getExtensions)}>Refresh status</button>
     </div>
   {/if}
-  {#if busy}<p role="status">Working…</p>{/if}
+  {#if busy}<p role="status">Workingâ€¦</p>{/if}
   {#if notice}<p role="status">{notice}</p>{/if}
   {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
 

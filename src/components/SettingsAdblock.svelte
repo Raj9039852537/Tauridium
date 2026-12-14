@@ -60,7 +60,7 @@
         onchange={(event) => save({ enabled: event.currentTarget.checked })} />
     </label>
     <p role="status">
-      {busy ? "Working…" : `${status.ruleCount} rules loaded. ${status.blockedThisSession} requests blocked since start.`}
+      {busy ? "Workingâ€¦" : `${status.ruleCount} rules loaded. ${status.blockedThisSession} requests blocked since start.`}
       Network changes apply to the next request; reload a service to refresh hidden elements.
     </p>
     {#each status.problems as problem (problem)}<p class="failure">{problem}</p>{/each}
