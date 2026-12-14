@@ -327,7 +327,7 @@ fn parse_options(text: &str) -> Option<Options> {
     Some(options)
 }
 
-fn safe_selector(selector: &str) -> bool {
+pub(crate) fn safe_selector(selector: &str) -> bool {
     // A list must not be able to close our rule and write its own CSS.
     if selector.is_empty()
         || selector.starts_with(['@', '+', '^'])

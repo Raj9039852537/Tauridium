@@ -23,6 +23,7 @@
   import SettingsKeybindings from "./components/SettingsKeybindings.svelte";
   import SettingsSandbox from "./components/SettingsSandbox.svelte";
   import SettingsAdblock from "./components/SettingsAdblock.svelte";
+  import { startElementPicker } from "./lib/blocking";
   import SettingsExtensions from "./components/SettingsExtensions.svelte";
   import SettingsPrivacy from "./components/SettingsPrivacy.svelte";
   import SettingsBackup from "./components/SettingsBackup.svelte";
@@ -689,6 +690,9 @@
     listen("open-add-workspace", openAddWorkspace);
     listen("open-about", openAbout);
     listen("open-downloads", openRecentDownloads);
+    listen("hide-element", () => {
+      if (view === "service" && activeId) void pickElement(activeId);
+    });
     listen("sign-out", handleLogout);
     listen<string>("shortcut-action", (event) => executeShortcutAction(event.payload as KeybindingAction));
     window.addEventListener("keydown", handleGlobalKeydown, true);
@@ -2209,6 +2213,22 @@
     }
   }
 
+  async function pickElement(serviceId: string) {
+    const service = services.find((item) => item.id === serviceId);
+    if (!service) return;
+    if (view !== "service" || activeId !== serviceId) selectService(service);
+    // A service opened just now needs a moment before its webview exists.
+    for (let attempt = 0; attempt < 10; attempt++) {
+      try {
+        await startElementPicker(serviceId);
+        return;
+      } catch (failure) {
+        if (attempt === 9) error = String(failure);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    }
+  }
+
   function openRecentDownloads() {
     if (!me) return;
     closeServiceContextMenu();
@@ -3225,7 +3245,7 @@
                 {services}
               />
             {:else if settingsTab === "adblock"}
-              <SettingsAdblock {services} />
+              <SettingsAdblock {services} {pickElement} />
             {:else if settingsTab === "extensions"}
               <SettingsExtensions serviceId={activeId} />
             {:else if settingsTab === "privacy"}

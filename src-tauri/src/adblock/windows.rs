@@ -1,12 +1,12 @@
 //! WebView2 request interception and element hiding for service webviews.
 
-use super::{engine, Adblock};
+use super::{engine, hidden, root, Adblock};
 use std::{cell::RefCell, rc::Rc};
 use tauri::{AppHandle, Manager, Webview};
 use webview2_com::{
     take_pwstr, DOMContentLoadedEventHandler, ExecuteScriptCompletedHandler,
     Microsoft::Web::WebView2::Win32::*, NavigationStartingEventHandler,
-    WebResourceRequestedEventHandler,
+    WebMessageReceivedEventHandler, WebResourceRequestedEventHandler,
 };
 use windows::core::{Interface, HSTRING, PWSTR};
 
@@ -47,6 +47,116 @@ fn hide_script(css: &str) -> Option<String> {
         "(()=>{{try{{const s=new CSSStyleSheet();s.replaceSync({css});\
          document.adoptedStyleSheets=[...document.adoptedStyleSheets,s];}}catch(_){{}}}})()"
     ))
+}
+
+const PICKER: &str = include_str!("picker.js");
+const MESSAGE_PREFIX: &str = "tauridium-veil:";
+
+fn host_of(url: &str) -> Option<String> {
+    let url = tauri::Url::parse(url).ok()?;
+    matches!(url.scheme(), "http" | "https").then(|| url.host_str().map(str::to_owned))?
+}
+
+fn execute(core: &ICoreWebView2, script: &str) -> windows::core::Result<()> {
+    // SAFETY: Called on the WebView2 UI thread with a live webview.
+    unsafe {
+        core.ExecuteScript(
+            &HSTRING::from(script),
+            &ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(()))),
+        )
+    }
+}
+
+fn hidden_css(app: &AppHandle, url: &str) -> String {
+    let (Some(host), Ok(root)) = (host_of(url), root(app)) else {
+        return String::new();
+    };
+    app.state::<Adblock>()
+        .sites(&root, |sites| hidden::css(sites, &host))
+}
+
+fn apply_script(css: &str) -> Option<String> {
+    let css = serde_json::to_string(css).ok()?;
+    Some(format!(
+        "{PICKER}\nwindow.__officeVeil && window.__officeVeil.apply({css});"
+    ))
+}
+
+/// Refresh hidden elements in every open service after the list changed.
+pub(crate) fn reapply(app: &AppHandle) {
+    for (label, webview) in app.webviews() {
+        if !label.starts_with("svc-") {
+            continue;
+        }
+        let app = app.clone();
+        let _ = webview.with_webview(move |platform| {
+            // SAFETY: Tauri runs this on the UI thread that owns the controller.
+            if let Ok(core) = unsafe { platform.controller().CoreWebView2() } {
+                if let Some(script) = apply_script(&hidden_css(&app, &source(&core))) {
+                    let _ = execute(&core, &script);
+                }
+            }
+        });
+    }
+}
+
+pub(crate) fn start_picker(app: &AppHandle, service_id: &str) -> Result<(), String> {
+    let webview = app
+        .get_webview(&format!("svc-{service_id}"))
+        .ok_or("Open the service first")?;
+    app.state::<Adblock>()
+        .picking
+        .lock()
+        .unwrap()
+        .insert(service_id.to_owned());
+    let script = format!("{PICKER}\nwindow.__officeVeil && window.__officeVeil.on();");
+    webview
+        .with_webview(move |platform| {
+            // SAFETY: Tauri runs this on the UI thread that owns the controller.
+            let result = unsafe { platform.controller().CoreWebView2() }
+                .and_then(|core| execute(&core, &script));
+            if let Err(error) = result {
+                eprintln!("Unable to start the element picker: {error}");
+            }
+        })
+        .map_err(|error| error.to_string())
+}
+
+/// A picker message. `url` is the address WebView2 reports, never the page's claim.
+fn picker_message(app: &AppHandle, core: &ICoreWebView2, service_id: &str, message: &str) {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(message) else {
+        return;
+    };
+    let state = app.state::<Adblock>();
+    if value["type"] == "veilOff" {
+        state.picking.lock().unwrap().remove(service_id);
+        return;
+    }
+    if value["type"] != "veilHide" || !state.picking.lock().unwrap().contains(service_id) {
+        return;
+    }
+    let url = source(core);
+    let (Some(host), Ok(root)) = (host_of(&url), root(app)) else {
+        return;
+    };
+    let text = |key: &str| value[key].as_str().unwrap_or_default().to_owned();
+    let element = hidden::Element {
+        selector: text("selector"),
+        label: text("label"),
+        print: text("print"),
+    };
+    let saved = state.sites(&root, |sites| {
+        if !hidden::add(sites, &host, element) {
+            return Ok(());
+        }
+        hidden::save(&root, sites)
+    });
+    if let Err(error) = saved {
+        eprintln!("{error}");
+    }
+    if let Some(script) = apply_script(&hidden_css(app, &url)) {
+        let _ = execute(core, &script);
+    }
 }
 
 fn install(
@@ -123,11 +233,42 @@ fn install(
             &mut token,
         )?;
 
+        let message_app = app.clone();
+        let message_id = service_id.clone();
+        core.add_WebMessageReceived(
+            &WebMessageReceivedEventHandler::create(Box::new(move |wv, args| {
+                let (Some(wv), Some(args)) = (wv, args) else {
+                    return Ok(());
+                };
+                let mut message = PWSTR::null();
+                // Fails for non-string messages, which are not ours.
+                if args.TryGetWebMessageAsString(&mut message).is_ok() {
+                    let message = take_pwstr(message);
+                    if let Some(body) = message.strip_prefix(MESSAGE_PREFIX) {
+                        if body.len() <= 16 * 1024 {
+                            picker_message(&message_app, &wv, &message_id, body);
+                        }
+                    }
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+
         core.cast::<ICoreWebView2_2>()?.add_DOMContentLoaded(
             &DOMContentLoadedEventHandler::create(Box::new(move |wv, _| {
                 let Some(wv) = wv else {
                     return Ok(());
                 };
+                let url = source(&wv);
+                // Elements the user hid stay hidden even with blocking off.
+                let chosen = hidden_css(&app, &url);
+                if let Some(script) = (!chosen.is_empty())
+                    .then(|| apply_script(&chosen))
+                    .flatten()
+                {
+                    execute(&wv, &script)?;
+                }
                 let Some(matcher) = app.state::<Adblock>().engine_for(&service_id) else {
                     return Ok(());
                 };
