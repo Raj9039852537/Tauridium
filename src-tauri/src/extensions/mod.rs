@@ -8,7 +8,7 @@ pub(crate) mod windows;
 use crate::{private_file, HTTP};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -40,6 +40,9 @@ pub(crate) struct Registry {
     /// Removed extensions that service profiles may still hold: folder to
     /// WebView2 identifier.
     pub retired: BTreeMap<String, String>,
+    /// `profile|folder` pairs whose profile already holds the current files.
+    /// WebView2 loads those itself at startup.
+    pub loaded: BTreeSet<String>,
 }
 
 #[derive(Default)]
@@ -47,8 +50,6 @@ pub(crate) struct Extensions {
     registry: Mutex<Option<Registry>>,
     /// Last load error reported by WebView2, per extension.
     errors: Mutex<BTreeMap<String, String>>,
-    /// (profile path, folder) pairs loaded from disk during this run.
-    fresh: Mutex<HashSet<(String, String)>>,
     // One installation at a time: they share the staging directory.
     install: tokio::sync::Mutex<()>,
 }
@@ -145,21 +146,21 @@ impl Extensions {
         }
     }
 
-    /// Whether this profile already read the folder during this run.
+    /// Whether this profile already holds the folder's current files. Adding
+    /// them again restarts the extension while the page is loading.
     #[cfg_attr(not(windows), allow(dead_code))]
-    pub(crate) fn is_fresh(&self, profile: &str, folder: &str) -> bool {
-        self.fresh
-            .lock()
-            .unwrap()
-            .contains(&(profile.to_owned(), folder.to_owned()))
+    pub(crate) fn holds(&self, root: &Path, profile: &str, folder: &str) -> bool {
+        self.snapshot(root)
+            .loaded
+            .contains(&format!("{profile}|{folder}"))
     }
 
     #[cfg_attr(not(windows), allow(dead_code))]
-    pub(crate) fn mark_fresh(&self, profile: &str, folder: &str) {
-        self.fresh
-            .lock()
-            .unwrap()
-            .insert((profile.to_owned(), folder.to_owned()));
+    pub(crate) fn mark_held(&self, root: &Path, profile: &str, folder: &str) {
+        let _ = self.change(root, |registry| {
+            registry.loaded.insert(format!("{profile}|{folder}"));
+            Ok(())
+        });
     }
 
     fn set_enabled(&self, root: &Path, id: &str, enabled: bool) -> Result<(), String> {
@@ -208,9 +209,11 @@ impl Extensions {
         }
         std::fs::rename(staging, &target).map_err(|error| error.to_string())?;
         self.errors.lock().unwrap().remove(folder);
-        // Profiles must read the new files.
-        self.fresh.lock().unwrap().retain(|(_, f)| f != folder);
         self.change(root, |registry| {
+            // Profiles must read the new files.
+            registry
+                .loaded
+                .retain(|key| !key.ends_with(&format!("|{folder}")));
             let previous = registry.extensions.iter().position(|e| e.id == folder);
             let retired = registry.retired.remove(folder);
             let native_id = previous

@@ -6,7 +6,7 @@ use super::{root, Extension, Extensions, Registry};
 use std::{
     path::PathBuf,
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
     },
     time::Duration,
@@ -21,6 +21,8 @@ use windows::core::{Interface, BOOL, HSTRING, PWSTR};
 
 /// Longest a service's first page waits for extensions.
 const LOAD_TIMEOUT: Duration = Duration::from_secs(8);
+const ADDED_SETTLE: Duration = Duration::from_millis(2000);
+const STARTUP_SETTLE: Duration = Duration::from_millis(600);
 
 type Done = Box<dyn FnOnce() + Send>;
 
@@ -73,7 +75,9 @@ fn add(
             });
             let outcome = match outcome {
                 Ok(added) => {
-                    state.mark_fresh(&profile_path, &folder);
+                    if let Ok(root) = root(&completed_app) {
+                        state.mark_held(&root, &profile_path, &folder);
+                    }
                     // SAFETY: COM getter on the interface WebView2 just returned.
                     Ok(text(|value| unsafe { added.Id(value) }))
                 }
@@ -103,6 +107,7 @@ fn reconcile(
     profile: ICoreWebView2Profile7,
     registry: Registry,
     pending: Arc<Pending>,
+    added: Arc<AtomicBool>,
 ) -> windows::core::Result<()> {
     let listing_profile = profile.clone();
     let handler =
@@ -164,7 +169,7 @@ fn reconcile(
                     .find(|(id, _)| Some(id) == extension.native_id.as_ref());
                 match existing {
                     // Adding again would restart it in services sharing this profile.
-                    Some((_, item)) if state.is_fresh(&profile_path, &extension.id) => {
+                    Some((_, item)) if state.holds(&root, &profile_path, &extension.id) => {
                         let mut enabled = BOOL::default();
                         let pending = Arc::clone(&pending);
                         // SAFETY: COM calls on a live extension interface.
@@ -183,14 +188,17 @@ fn reconcile(
                             }
                         }
                     }
-                    _ => add(
-                        &app,
-                        &profile,
-                        &profile_path,
-                        root.join(&extension.id),
-                        extension,
-                        Arc::clone(&pending),
-                    ),
+                    _ => {
+                        added.store(true, Ordering::Relaxed);
+                        add(
+                            &app,
+                            &profile,
+                            &profile_path,
+                            root.join(&extension.id),
+                            extension,
+                            Arc::clone(&pending),
+                        )
+                    }
                 }
             }
             Ok(())
@@ -208,12 +216,33 @@ fn profile(core: ICoreWebView2) -> windows::core::Result<ICoreWebView2Profile7> 
 /// thread. `done` runs even when extensions fail, so a service always opens.
 pub(crate) fn prepare(webview: &Webview, done: impl FnOnce() + Send + 'static) {
     let app = webview.app_handle().clone();
-    let latch = Latch(Arc::new(Mutex::new(Some(Box::new(done) as Done))));
+    let added = Arc::new(AtomicBool::new(false));
     let registry = match root(&app) {
         Ok(root) => app.state::<Extensions>().snapshot(&root),
         Err(_) => Registry::default(),
     };
     let idle = registry.extensions.is_empty() && registry.retired.is_empty();
+    let settle_app = app.clone();
+    let just_added = Arc::clone(&added);
+    let settled = move || {
+        // Extension background pages start after the load call returns. A page
+        // opened before they listen gets no content scripts until a reload.
+        let pause = if just_added.load(Ordering::Relaxed) {
+            ADDED_SETTLE
+        } else if idle {
+            Duration::ZERO
+        } else {
+            STARTUP_SETTLE
+        };
+        if pause.is_zero() {
+            return done();
+        }
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(pause).await;
+            let _ = settle_app.run_on_main_thread(done);
+        });
+    };
+    let latch = Latch(Arc::new(Mutex::new(Some(Box::new(settled) as Done))));
     let queued = latch.clone();
     let queued_app = app.clone();
     let scheduled = webview.with_webview(move |platform| {
@@ -224,7 +253,7 @@ pub(crate) fn prepare(webview: &Webview, done: impl FnOnce() + Send + 'static) {
         // SAFETY: Tauri runs this on the UI thread that owns the controller.
         let result = unsafe { platform.controller().CoreWebView2() }
             .and_then(profile)
-            .and_then(|profile| reconcile(queued_app, profile, registry, pending));
+            .and_then(|profile| reconcile(queued_app, profile, registry, pending, added));
         if let Err(error) = result {
             // An older WebView2 Runtime has no extension support.
             eprintln!("Unable to load extensions: {error}");
