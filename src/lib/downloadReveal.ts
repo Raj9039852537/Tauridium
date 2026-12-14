@@ -2,7 +2,7 @@ export type DownloadRevealOutcome = "shown" | "cancelled" | "folderOpened" | "op
 
 export function downloadRevealStatus(outcome: DownloadRevealOutcome): string {
   switch (outcome) {
-    case "opened": return "Opening file…";
+    case "opened": return "Opening fileâ€¦";
     case "shown": return "File shown in folder.";
     case "cancelled": return "Show in folder cancelled.";
     case "folderOpened": return "Folder opened. The file may not be selected.";
