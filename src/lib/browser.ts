@@ -28,3 +28,14 @@ export const browserTab = (action: TabAction, key: number | null = null) =>
 export const browserFocusBar = () => invoke<void>("browser_focus_bar");
 export const setOpenInBrowser = (serviceId: string, enabled: boolean) =>
   invoke<BrowserSettings>("set_open_in_browser", { serviceId, enabled });
+
+export interface HistoryEntry {
+  url: string;
+  title: string;
+  visits: number;
+  last: number;
+}
+
+export const browserSuggest = (text: string, limit: number) => invoke<HistoryEntry[]>("browser_suggest", { text, limit });
+export const browserForget = (url: string | null) => invoke<void>("browser_forget", { url });
+export const browserPanel = (height: number) => invoke<void>("browser_panel", { height });
