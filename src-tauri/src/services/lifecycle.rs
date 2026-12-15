@@ -101,12 +101,14 @@ pub(crate) fn refresh_inactive_service_visibility(app: &AppHandle, state: &AppSt
     let created: Vec<_> = state.created.lock().unwrap().iter().cloned().collect();
     for sid in created {
         if active.as_deref() != Some(sid.as_str()) {
-            if let Some(webview) = app.get_webview(&format!("svc-{sid}")) {
-                park_service(
-                    &webview,
-                    hidden || super::suspension::windows::hide_inactive(state, &sid),
-                    None,
-                );
+            for label in crate::browser::labels(app, &sid) {
+                if let Some(webview) = app.get_webview(&label) {
+                    park_service(
+                        &webview,
+                        hidden || super::suspension::windows::hide_inactive(state, &sid),
+                        None,
+                    );
+                }
             }
         }
     }
@@ -139,8 +141,12 @@ pub(super) fn activate_service_webview(
     };
     let mut activated = false;
     for sid in created {
-        if let Some(wv) = app.get_webview(&format!("svc-{sid}")) {
-            if sid == service_id {
+        let shown = crate::browser::label(app, &sid);
+        for label in crate::browser::labels(app, &sid) {
+            let Some(wv) = app.get_webview(&label) else {
+                continue;
+            };
+            if sid == service_id && label == shown {
                 #[cfg(windows)]
                 super::suspension::windows::activate(&wv);
                 let bar = crate::browser::bar_height(app, &sid);
@@ -149,6 +155,8 @@ pub(super) fn activate_service_webview(
                 let _ = wv.show();
                 let _ = wv.set_focus();
                 activated = true;
+            } else if sid == service_id {
+                park_service(&wv, true, None);
             } else {
                 #[cfg(windows)]
                 let hidden = hidden || super::suspension::windows::hide_inactive(state, &sid);
@@ -245,7 +253,13 @@ pub(crate) async fn show_service(
 
     let sw = *state.sidebar_w.lock().unwrap();
     let (pos, size) = service_rect(&win, sw)?;
-    let exists = state.created.lock().unwrap().contains(service_id);
+    // The browser needs a webview for its active tab, not just for the service.
+    let exists = if crate::browser::is_browser(&app, service_id) {
+        app.get_webview(&crate::browser::label(&app, service_id))
+            .is_some()
+    } else {
+        state.created.lock().unwrap().contains(service_id)
+    };
     if !exists {
         create_requested_webview(&state, &win, &request, &creation, false, size).await?;
     }
@@ -328,7 +342,10 @@ pub(crate) fn hide_service_webviews(app: &AppHandle, state: &AppState) {
         state.created.lock().unwrap().iter().cloned().collect()
     };
     for sid in created {
-        if let Some(wv) = app.get_webview(&format!("svc-{sid}")) {
+        for label in crate::browser::labels(app, &sid) {
+            let Some(wv) = app.get_webview(&label) else {
+                continue;
+            };
             // Hide the selected child so the shell regains input for full-screen panels.
             let hidden = hide_inactive || active.as_deref() == Some(sid.as_str());
             #[cfg(windows)]
@@ -419,8 +436,10 @@ pub(crate) fn close_services(app: AppHandle, state: State<'_, AppState>) {
     #[cfg(windows)]
     state.hibernated.lock().unwrap().clear();
     state.badges.remove(&created);
-    for sid in created {
-        let label = format!("svc-{sid}");
+    for label in created
+        .iter()
+        .flat_map(|sid| crate::browser::labels(&app, sid))
+    {
         #[cfg(windows)]
         super::suspension::windows::detach(&app, label.clone());
         if let Some(wv) = app.get_webview(&label) {
@@ -436,11 +455,12 @@ pub(super) fn close_service_ids(app: &AppHandle, state: &AppState, service_ids: 
     state.creations.cancel(service_ids);
     state.badges.remove(service_ids);
     for service_id in service_ids {
-        let label = format!("svc-{service_id}");
-        #[cfg(windows)]
-        super::suspension::windows::detach(app, label.clone());
-        if let Some(wv) = app.get_webview(&label) {
-            let _ = wv.close();
+        for label in crate::browser::labels(app, service_id) {
+            #[cfg(windows)]
+            super::suspension::windows::detach(app, label.clone());
+            if let Some(wv) = app.get_webview(&label) {
+                let _ = wv.close();
+            }
         }
         #[cfg(windows)]
         state.hibernated.lock().unwrap().remove(service_id);

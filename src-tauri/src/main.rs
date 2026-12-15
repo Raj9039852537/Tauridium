@@ -1556,7 +1556,7 @@ fn reposition_active(app: &AppHandle) {
         let bar = browser::bar_height(app, &sid);
         pos.y += bar;
         size.height = (size.height - bar).max(0.0);
-        if let Some(wv) = app.get_webview(&format!("svc-{sid}")) {
+        if let Some(wv) = app.get_webview(&browser::label(app, &sid)) {
             let _ = wv.set_position(pos);
             let _ = wv.set_size(size);
         }
@@ -2345,7 +2345,7 @@ fn toggle_devtools(app: &AppHandle) {
     // Available in release builds through Tauri's `devtools` feature (see Cargo.toml).
     let active = app.state::<AppState>().active.lock().unwrap().clone();
     if let Some(sid) = active {
-        if let Some(wv) = app.get_webview(&format!("svc-{sid}")) {
+        if let Some(wv) = app.get_webview(&browser::label(app, &sid)) {
             #[cfg(target_os = "windows")]
             wv.open_devtools();
             #[cfg(not(target_os = "windows"))]
@@ -2363,7 +2363,7 @@ fn toggle_devtools(app: &AppHandle) {
 fn reload_active_service(app: &AppHandle) {
     let active = app.state::<AppState>().active.lock().unwrap().clone();
     if let Some(sid) = active {
-        if let Some(wv) = app.get_webview(&format!("svc-{sid}")) {
+        if let Some(wv) = app.get_webview(&browser::label(app, &sid)) {
             let _ = wv.reload();
         }
     }
@@ -2380,8 +2380,8 @@ fn reload_app(app: &AppHandle) {
         .iter()
         .cloned()
         .collect();
-    for sid in created {
-        if let Some(wv) = app.get_webview(&format!("svc-{sid}")) {
+    for label in created.iter().flat_map(|sid| browser::labels(app, sid)) {
+        if let Some(wv) = app.get_webview(&label) {
             let _ = wv.hide();
         }
     }
@@ -2477,7 +2477,7 @@ fn show_service_toast_overlay(
     if message.chars().count() > 240 {
         return Err("Service overlay toast is too long".into());
     }
-    let Some(webview) = app.get_webview(&format!("svc-{service_id}")) else {
+    let Some(webview) = app.get_webview(&browser::label(&app, &service_id)) else {
         return Ok(());
     };
     let height = download_toast::visible_height(&app);
@@ -2491,7 +2491,7 @@ fn show_service_toast_overlay(
 
 fn reposition_generic_toast(app: &AppHandle, height: f64) -> Result<(), String> {
     let active = app.state::<AppState>().active.lock().unwrap().clone();
-    let Some(webview) = active.and_then(|id| app.get_webview(&format!("svc-{id}"))) else {
+    let Some(webview) = active.and_then(|id| app.get_webview(&browser::label(app, &id))) else {
         return Ok(());
     };
     let bottom = if height > 0.0 { height + 36.0 } else { 24.0 };
@@ -3026,8 +3026,10 @@ fn main() {
             browser::get_browser_settings,
             browser::ensure_browser,
             browser::browser_open,
-            browser::browser_history,
-            browser::browser_location,
+            browser::browser_nav,
+            browser::browser_state,
+            browser::browser_tab,
+            browser::browser_focus_bar,
             browser::set_open_in_browser,
             bookmarks::get_bookmarks,
             bookmarks::save_bookmark,

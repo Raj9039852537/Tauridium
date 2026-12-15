@@ -2258,7 +2258,8 @@
       if (!service) throw new Error("The browser service is missing");
       if (service.isEnabled === false) await setServiceEnabled(service, true);
       const current = services.find((candidate) => candidate.id === id);
-      if (current && (view !== "service" || activeId !== id)) selectService(current);
+      // Selecting again reveals the active tab, which a link may have changed.
+      if (current) selectService(current);
     } catch (failure) {
       error = `Unable to open the browser: ${failure}`;
     }
@@ -3053,7 +3054,7 @@
 
     <section class="stage">
       {#if view === "service"}
-        {#if activeService && activeService.id === browser.serviceId}<BrowserToolbar />{/if}
+        {#if activeService && activeService.id === browser.serviceId}<BrowserToolbar onshow={() => showService(activeService, activeWorkspace)} />{/if}
         {#if activeService}
           {#if serviceLoadError}
             <div class="placeholder">

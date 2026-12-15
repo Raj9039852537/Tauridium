@@ -121,7 +121,7 @@ fn require_shell(webview: &Webview, state: &AppState, service_id: &str) -> Resul
 }
 
 fn service_webview(app: &AppHandle, service_id: &str) -> Result<Webview, String> {
-    app.get_webview(&format!("svc-{service_id}"))
+    app.get_webview(&crate::browser::label(app, service_id))
         .ok_or_else(|| "Open the service first".into())
 }
 

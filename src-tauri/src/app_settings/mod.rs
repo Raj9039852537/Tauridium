@@ -215,14 +215,18 @@ pub(crate) fn set_service_zoom(
         }
         validate_app_settings_value(&value)?;
 
-        let webview = app.get_webview(&format!("svc-{service_id}"));
-        if let Some(webview) = &webview {
+        // A service has one webview, the browser one per tab.
+        let webviews: Vec<_> = crate::browser::labels(&app, &service_id)
+            .iter()
+            .filter_map(|label| app.get_webview(label))
+            .collect();
+        for webview in &webviews {
             webview
                 .set_zoom(f64::from(zoom_percent) / 100.0)
                 .map_err(|error| format!("Unable to apply service page zoom: {error}"))?;
         }
         if let Err(error) = persist_app_settings(&app, &state, &value) {
-            if let Some(webview) = &webview {
+            for webview in &webviews {
                 if let Err(rollback_error) = webview.set_zoom(f64::from(previous_percent) / 100.0) {
                     return Err(format!(
                         "{error}; additionally unable to restore the previous service page zoom: {rollback_error}"

@@ -238,7 +238,7 @@
                   onchange={(event) => void toggleOpenInBrowser(settingsSvc.id, event.currentTarget.checked)} />
                 <span>Open links in Tauridium Browser</span>
               </label>
-              <p class="desc">Links that would open a new window load in the Browser page, replacing what it shows. Takes priority over “Open links externally”.</p>
+              <p class="desc">Links that would open a new window open in a new Browser tab. Takes priority over “Open links externally”.</p>
             </div>
           {/if}
           <ServiceToggle
