@@ -2524,6 +2524,10 @@ const TAURIDIUM_TARGET: &str = env!("TAURIDIUM_TARGET");
 fn write_build_info_if_requested() -> Result<bool, String> {
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
+        // Everything after `--` is a link handed over by another app.
+        if arg.as_os_str() == std::ffi::OsStr::new("--") {
+            break;
+        }
         if arg.as_os_str() != std::ffi::OsStr::new("--build-info-file") {
             continue;
         }
@@ -2943,6 +2947,11 @@ fn main() {
                 return Err(std::io::Error::other(error).into());
             }
 
+            let launch: Vec<String> = std::env::args_os()
+                .skip(1)
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect();
+            browser::receive_launch(app.handle(), &launch);
             adblock::start(app.handle());
             start_badge_poller(app.handle().clone());
             startup_diagnostics::log("primary", "tauri.setup.completed", "Tauri setup completed successfully");
@@ -3053,6 +3062,10 @@ fn main() {
             browser::browser_suggest,
             browser::browser_forget,
             browser::browser_panel,
+            browser::browser_take_external,
+            browser::default_browser_status,
+            browser::register_default_browser,
+            browser::unregister_default_browser,
             browser::browser_nav,
             browser::browser_state,
             browser::browser_tab,

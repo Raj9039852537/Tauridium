@@ -295,6 +295,7 @@ mod windows {
     ) -> Result<(), String> {
         let diagnostics_log = request.diagnostics_log.clone();
         restore_main_window(app, diagnostics_log.as_deref(), "secondary-launch")?;
+        crate::browser::receive_launch(app, &request.args);
 
         let event_request = InstanceActivationRequest {
             diagnostics_log: None,
