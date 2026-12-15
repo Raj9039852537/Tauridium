@@ -389,9 +389,24 @@ pub(super) async fn create_service_webview(
     }
     // The browser page starts blank, or where it was when last unloaded.
     let is_browser = crate::browser::is_browser(win.app_handle(), service_id);
-    let tab = is_browser.then(|| crate::browser::active_tab(win.app_handle()));
-    let url = tab.as_ref().map_or(url, |(_, url)| url.clone());
-    let tab = tab.map(|(key, _)| key);
+    let browser_tab = is_browser.then(|| crate::browser::active_tab(win.app_handle()));
+    let url = browser_tab.as_ref().map_or(url, |(_, url)| url.clone());
+    // An extra tab of a service loads its own address, but the service keeps its
+    // identity: recipe scripts stay bound to the service's origin, not the link's.
+    let extra = (!is_browser)
+        .then(|| crate::browser::service_tabs::active_extra(win.app_handle(), service_id))
+        .flatten();
+    let target = match &extra {
+        Some((_, address)) => Url::parse(address)
+            .ok()
+            .filter(ipc_security::service_navigation_allowed)
+            .ok_or("This tab's address cannot be opened")?,
+        None => url.clone(),
+    };
+    let tab = browser_tab
+        .map(|(key, _)| key)
+        .or(extra.as_ref().map(|(key, _)| *key));
+    let is_extra = extra.is_some();
     let recipe_origin = url.origin().ascii_serialization();
     let host = url.host_str().unwrap_or("").to_ascii_lowercase();
     // Recipe runtime (DOM unread-count scraping -> __pakeUnread), best effort.
@@ -412,12 +427,12 @@ pub(super) async fn create_service_webview(
     #[cfg(windows)]
     // Unloading would lose the browser's history and form input.
     let suspension = super::suspension::windows::preference_for(state, service_id, recipe_id, &url)
-        .filter(|_| !is_browser);
+        .filter(|_| tab.is_none());
     // Start blank so blocking hooks and extensions exist before the first request.
     #[cfg(windows)]
     let initial_url = Url::parse("about:blank").expect("known bootstrap URL");
     #[cfg(not(windows))]
-    let initial_url = url;
+    let initial_url = target.clone();
 
     // User agent precedence: per-service override, global setting, Google compatibility UA,
     // then the platform default. On Windows, leave the UA unset so WebView2 reports its native
@@ -469,6 +484,7 @@ pub(super) async fn create_service_webview(
     let new_window_app = win.app_handle().clone();
     let new_window_label = label.clone();
     let new_window_service = service_id.to_string();
+    let home_host = host.clone();
     let mut builder = WebviewBuilder::new(label, WebviewUrl::External(initial_url))
         // Service pages must receive native HTML5 file drops (including File objects).
         // Tauri's default handler intercepts them and disables WebView2 external drops;
@@ -478,7 +494,7 @@ pub(super) async fn create_service_webview(
         // requested switch wins the desired-active race.
         .focused(false)
         .on_navigation(move |url| {
-            if is_browser && crate::browser::take_shortcut(&shortcut_app, url, &tab_nonce) {
+            if tab.is_some() && crate::browser::take_shortcut(&shortcut_app, url, &tab_nonce) {
                 return false;
             }
             if url.scheme() != "tauridium-shortcut" {
@@ -526,6 +542,14 @@ pub(super) async fn create_service_webview(
                     }
                     return NewWindowResponse::Deny;
                 }
+                // Anything that leaves the service, or that an extra tab asks
+                // for, gets its own tab so the current page stays put.
+                if matches!(url.scheme(), "http" | "https")
+                    && (is_extra || leaves_service(&home_host, &url))
+                {
+                    crate::browser::service_tabs::open(&new_window_app, &new_window_service, &url);
+                    return NewWindowResponse::Deny;
+                }
                 if matches!(url.scheme(), "http" | "https") {
                     if let Some(webview) = new_window_app.get_webview(&new_window_label) {
                         if let Err(error) = webview.navigate(url) {
@@ -553,10 +577,23 @@ pub(super) async fn create_service_webview(
         builder = builder.user_agent(ua);
     }
     if let Some(key) = tab {
+        let title_service = service_id.to_string();
         builder = builder
-            .initialization_script(crate::browser::shortcut_script(&service_shortcut_nonce))
+            .initialization_script(crate::browser::shortcut_script(
+                &service_shortcut_nonce,
+                is_browser,
+            ))
             .on_document_title_changed(move |webview, title| {
-                crate::browser::titled(webview.app_handle(), key, &title);
+                if is_browser {
+                    crate::browser::titled(webview.app_handle(), key, &title);
+                } else {
+                    crate::browser::service_tabs::titled(
+                        webview.app_handle(),
+                        &title_service,
+                        key,
+                        &title,
+                    );
+                }
             });
     }
     if let Some(script) = service_shortcut_bridge {
@@ -585,7 +622,20 @@ pub(super) async fn create_service_webview(
             return;
         }
         if let (Some(key), PageLoadEvent::Finished) = (tab, payload.event()) {
-            crate::browser::visited(wv.app_handle(), key, payload.url());
+            if is_browser {
+                crate::browser::visited(wv.app_handle(), key, payload.url());
+            } else {
+                crate::browser::service_tabs::visited(
+                    wv.app_handle(),
+                    &sid_evt,
+                    key,
+                    payload.url(),
+                );
+            }
+        }
+        // An extra tab loading says nothing about the service's own status.
+        if is_extra {
+            return;
         }
         let status = match payload.event() {
             PageLoadEvent::Started => {
@@ -721,7 +771,8 @@ pub(super) async fn create_service_webview(
         use crate::adblock::Adblock;
         // Every webview sharing a profile must use the same environment options.
         builder = builder.browser_extensions_enabled(true);
-        let youtube = host.ends_with("youtube.com") || host.ends_with("youtube-nocookie.com");
+        let shown = target.host_str().unwrap_or_default();
+        let youtube = shown.ends_with("youtube.com") || shown.ends_with("youtube-nocookie.com");
         if youtube
             && win
                 .app_handle()
@@ -761,8 +812,8 @@ pub(super) async fn create_service_webview(
         }
     }
     if !creation.commit(|| {
-        // Unread badges mean nothing for browser tabs.
-        if !is_browser {
+        // Unread badges come from the service's own page, never from a tab.
+        if tab.is_none() {
             state
                 .badges
                 .register(service_id, Arc::clone(&badge_view), webview.clone());
@@ -780,7 +831,9 @@ pub(super) async fn create_service_webview(
     }
     #[cfg(windows)]
     {
-        super::suspension::windows::emit_status(win.app_handle(), service_id, "waiting");
+        if !is_extra {
+            super::suspension::windows::emit_status(win.app_handle(), service_id, "waiting");
+        }
         if let Err(error) = crate::adblock::windows::attach(&webview, service_id) {
             eprintln!("Unable to enable content blocking: {error}");
         }
@@ -792,13 +845,13 @@ pub(super) async fn create_service_webview(
             if !creation.is_current() {
                 return;
             }
-            let fallback = url.clone();
+            let fallback = target.clone();
             let started = match suspension {
                 Some(preference) => super::suspension::windows::install(
                     &view,
                     &service_id,
                     preference,
-                    url,
+                    target,
                     Arc::clone(&badge_view),
                     creation,
                 )
@@ -807,7 +860,7 @@ pub(super) async fn create_service_webview(
                     badge_view.set_lifecycle_managed(false);
                     view.navigate(fallback)
                 }),
-                None => view.navigate(url),
+                None => view.navigate(target),
             };
             if let Err(error) = started {
                 eprintln!("Unable to start the service: {error}");
@@ -817,6 +870,14 @@ pub(super) async fn create_service_webview(
     download_toast::restack(win.app_handle());
     service_menu::restack(win.app_handle());
     Ok(PreloadOutcome::Complete)
+}
+
+/// Whether a link asking for a new window belongs somewhere other than the
+/// service's page. Sign-in pages stay, so the service can finish logging in.
+fn leaves_service(home_host: &str, url: &Url) -> bool {
+    let bare = |host: &str| host.trim_start_matches("www.").to_ascii_lowercase();
+    let host = url.host_str().unwrap_or_default();
+    !is_google_auth_host(host) && bare(host) != bare(home_host)
 }
 
 fn creation_blocked(
@@ -861,4 +922,23 @@ pub(crate) fn open_service_profile(
         sandbox_id.as_deref(),
     );
     Ok((directory, relax))
+}
+
+#[cfg(test)]
+mod tab_tests {
+    use super::{leaves_service, Url};
+
+    #[test]
+    fn only_the_service_host_stays_in_its_first_tab() {
+        let leaves = |url| leaves_service("web.whatsapp.com", &Url::parse(url).unwrap());
+        assert!(!leaves("https://web.whatsapp.com/send"));
+        assert!(leaves("https://example.com/"));
+        assert!(leaves("https://faq.whatsapp.com/"));
+        assert!(leaves("https://web.whatsapp.com.evil.test/"));
+        assert!(!leaves("https://accounts.google.com/signin"));
+        assert!(!leaves_service(
+            "example.com",
+            &Url::parse("https://www.example.com/").unwrap()
+        ));
+    }
 }

@@ -62,6 +62,8 @@ commands.allow = [
   "browser_tab",
   "browser_focus_bar",
   "set_open_in_browser",
+  "get_service_tabs",
+  "service_tab",
   "get_bookmarks",
   "save_bookmark",
   "remove_bookmark",

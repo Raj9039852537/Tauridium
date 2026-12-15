@@ -1,4 +1,4 @@
-//! Per-service bookmarks. A bookmark opens inside its own service webview, so it
+//! Per-service bookmarks. A bookmark opens in its own tab of its service, so it
 //! uses that service's cookies, storage and sandbox and no other.
 
 use crate::{
@@ -228,9 +228,13 @@ pub(crate) async fn open_bookmark(
         .remove(&service_id)
         .and_then(|list| list.into_iter().find(|b| b.id == id))
         .ok_or("That bookmark no longer exists")?;
-    service_webview(&app, &service_id)?
-        .navigate(web_url(&bookmark.url)?)
-        .map_err(|error| format!("Unable to open the bookmark: {error}"))
+    crate::browser::open_bookmark(
+        &app,
+        &service_id,
+        &bookmark.id,
+        &bookmark.title,
+        &web_url(&bookmark.url)?,
+    )
 }
 
 #[cfg(test)]

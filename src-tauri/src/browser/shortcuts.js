@@ -7,7 +7,7 @@
     var action = e.shiftKey
       ? (key === "t" ? "reopen" : null)
       : { t: "new", w: "close", l: "address", pageup: "previous", pagedown: "next", h: "history" }[key];
-    if (!action) return;
+    if (!action || !(__BROWSER__ || /^(close|previous|next)$/.test(action))) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     go("tauridium-tab://__NONCE__/" + action);

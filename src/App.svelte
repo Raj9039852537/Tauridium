@@ -26,6 +26,7 @@
   import { startElementPicker } from "./lib/blocking";
   import SettingsExtensions from "./components/SettingsExtensions.svelte";
   import BrowserToolbar from "./components/BrowserToolbar.svelte";
+  import ServiceTabs from "./components/ServiceTabs.svelte";
   import { browserTakeExternal, ensureBrowser, getBrowserSettings, setOpenInBrowser, type BrowserSettings } from "./lib/browser";
   import SettingsDefaultBrowser from "./components/SettingsDefaultBrowser.svelte";
   import SettingsUserscripts from "./components/SettingsUserscripts.svelte";
@@ -64,7 +65,7 @@
   function confirmAsk(message: string): Promise<boolean> {
     return ask(message, { title: "Tauridium", kind: "warning" });
   }
-  import { getServices, getWorkspaces, logout, showService, preloadService, reloadInactiveService, closeService, hibernateService, closeServices, hideServices, setServiceFlags, updateService, createService, createCustomWebsiteService, deleteService, clearServiceCache, getServiceIcon, copyServiceIconCache, clearSandbox, listRecipes, getRecipeStorageInfo, saveCustomRecipe, importCustomRecipe, updateWorkspace, deleteWorkspace, getAppSettings, getWindowChrome, getDistributionInfo, setAppSettings, setServiceOrder, setWorkspaceOrder, syncServicesMenu, setSidebarWidth, setPresentationTitles, exportPortableBundle, exportServiceBundle, getAppMetadata, openExternalUrl, reloadTauridium, showServiceToastOverlay, setServiceZoom, setServiceSuspension, toggleDeveloperTools, type MeUser, type Service, type Workspace, type RecipePreview, type RecipeDraft, type RecipeStorageInfo, type AppSettings, type DistributionInfo, type SandboxDefinition, type PortablePayload, type AppMetadata, type DownloadPreferenceOverride } from "./lib/api";
+  import { getServices, getWorkspaces, logout, showService, preloadService, reloadInactiveService, closeService, hibernateService, closeServices, hideServices, setServiceFlags, updateService, createService, createCustomWebsiteService, deleteService, clearServiceCache, getServiceIcon, copyServiceIconCache, clearSandbox, listRecipes, getRecipeStorageInfo, saveCustomRecipe, importCustomRecipe, updateWorkspace, deleteWorkspace, getAppSettings, getWindowChrome, getDistributionInfo, setAppSettings, setServiceOrder, setWorkspaceOrder, syncServicesMenu, setSidebarWidth, setPresentationTitles, exportPortableBundle, exportServiceBundle, getAppMetadata, openExternalUrl, reloadTauridium, showServiceToastOverlay, setServiceZoom, setServiceSuspension, toggleDeveloperTools, reloadActiveService, type MeUser, type Service, type Workspace, type RecipePreview, type RecipeDraft, type RecipeStorageInfo, type AppSettings, type DistributionInfo, type SandboxDefinition, type PortablePayload, type AppMetadata, type DownloadPreferenceOverride } from "./lib/api";
 
     const auth = createAuthController({
     get error() { return error; },
@@ -2245,6 +2246,7 @@
     }
   }
 
+  let extraTabActive = $state(false);
   let browser = $state<BrowserSettings>({ serviceId: null, linkServices: [] });
 
   async function openBrowser() {
@@ -2784,6 +2786,8 @@
   }
 
   function executeShortcutAction(action: KeybindingAction) {
+    // On an extra tab, reload that page; reloading the service would close the tabs.
+    if (action === "reloadService" && view === "service" && extraTabActive) { void reloadActiveService(); return; }
     switch (action) {
       case "quickWorkspaceSwitch": openQuickSwitcher("workspace"); break;
       case "quickServiceSwitch": openQuickSwitcher("service"); break;
@@ -3048,6 +3052,7 @@
       {onServiceAreaDrop}
       {openRecentDownloads}
       {openBrowser}
+      onBookmarkOpened={() => (activeService ? showService(activeService, activeWorkspace) : Promise.resolve())}
       downloadsOpen={view === "downloads"}
       {services}
       {toggleSidebarCollapsed}
@@ -3058,7 +3063,12 @@
 
     <section class="stage">
       {#if view === "service"}
-        {#if activeService && activeService.id === browser.serviceId}<BrowserToolbar onshow={() => showService(activeService, activeWorkspace)} />{/if}
+        {#if activeService && activeService.id === browser.serviceId}
+          <BrowserToolbar onshow={() => showService(activeService, activeWorkspace)} />
+        {:else if activeService}
+          <ServiceTabs bind:extraActive={extraTabActive} serviceId={activeService.id} serviceName={serviceLabel(activeService)}
+            onshow={() => showService(activeService, activeWorkspace)} />
+        {/if}
         {#if activeService}
           {#if serviceLoadError}
             <div class="placeholder">

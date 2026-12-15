@@ -3047,6 +3047,8 @@ fn main() {
             browser::browser_tab,
             browser::browser_focus_bar,
             browser::set_open_in_browser,
+            browser::service_tabs::get_service_tabs,
+            browser::service_tabs::service_tab,
             bookmarks::get_bookmarks,
             bookmarks::save_bookmark,
             bookmarks::remove_bookmark,

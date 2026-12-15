@@ -156,7 +156,10 @@ pub(super) fn activate_service_webview(
                 let _ = wv.set_focus();
                 activated = true;
             } else if sid == service_id {
-                park_service(&wv, true, None);
+                // The service's own page stays live behind its tabs, as other
+                // inactive services do, so it keeps counting unread messages.
+                let home = label == format!("svc-{sid}") && !crate::browser::is_browser(app, &sid);
+                park_service(&wv, hidden || !home, Some(size));
             } else {
                 #[cfg(windows)]
                 let hidden = hidden || super::suspension::windows::hide_inactive(state, &sid);
@@ -253,13 +256,11 @@ pub(crate) async fn show_service(
 
     let sw = *state.sidebar_w.lock().unwrap();
     let (pos, size) = service_rect(&win, sw)?;
-    // The browser needs a webview for its active tab, not just for the service.
-    let exists = if crate::browser::is_browser(&app, service_id) {
-        app.get_webview(&crate::browser::label(&app, service_id))
-            .is_some()
-    } else {
-        state.created.lock().unwrap().contains(service_id)
-    };
+    // A tab needs its own webview, not just one for the service.
+    let exists = state.created.lock().unwrap().contains(service_id)
+        && app
+            .get_webview(&crate::browser::label(&app, service_id))
+            .is_some();
     if !exists {
         create_requested_webview(&state, &win, &request, &creation, false, size).await?;
     }
@@ -383,7 +384,9 @@ pub(crate) fn close_service(
     if only_if_inactive == Some(true)
         && (state.desired_active.lock().unwrap().as_deref() == Some(service_id.as_str())
             || state.active.lock().unwrap().as_deref() == Some(service_id.as_str())
-            || !state.created.lock().unwrap().contains(&service_id))
+            || !state.created.lock().unwrap().contains(&service_id)
+            // Unloading would throw away the open tabs.
+            || crate::browser::service_tabs::has_extra(&app, &service_id))
     {
         return false;
     }
@@ -401,6 +404,7 @@ pub(super) fn hibernate_monitored_view(app: &AppHandle, id: &str) -> bool {
     if state.desired_active.lock().unwrap().as_deref() == Some(id)
         || state.active.lock().unwrap().as_deref() == Some(id)
         || !state.created.lock().unwrap().contains(id)
+        || crate::browser::service_tabs::has_extra(app, id)
     {
         return false;
     }
@@ -446,6 +450,9 @@ pub(crate) fn close_services(app: AppHandle, state: State<'_, AppState>) {
             let _ = wv.close();
         }
     }
+    for sid in &created {
+        crate::browser::service_tabs::reset(&app, sid);
+    }
     *state.active.lock().unwrap() = None;
     state.download_workspaces.lock().unwrap().clear();
 }
@@ -462,6 +469,7 @@ pub(super) fn close_service_ids(app: &AppHandle, state: &AppState, service_ids: 
                 let _ = wv.close();
             }
         }
+        crate::browser::service_tabs::reset(app, service_id);
         #[cfg(windows)]
         state.hibernated.lock().unwrap().remove(service_id);
         state.created.lock().unwrap().remove(service_id);

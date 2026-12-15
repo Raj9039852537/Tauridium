@@ -226,7 +226,7 @@
           />
           <ServiceToggle
             label={"Open links externally"}
-            description={"Open clicked links in your default browser instead of inside the service."}
+            description={"Open clicked links in your default browser. When off, links that leave the service open in a new tab of this service."}
             settingKey={"trapLinkClicks"}
             checked={settingsSvc.trapLinkClicks === true}
             onsave={serviceEditor.saveSetting}
