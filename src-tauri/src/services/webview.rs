@@ -484,7 +484,6 @@ pub(super) async fn create_service_webview(
     let new_window_app = win.app_handle().clone();
     let new_window_label = label.clone();
     let new_window_service = service_id.to_string();
-    let home_host = host.clone();
     let mut builder = WebviewBuilder::new(label, WebviewUrl::External(initial_url))
         // Service pages must receive native HTML5 file drops (including File objects).
         // Tauri's default handler intercepts them and disables WebView2 external drops;
@@ -544,9 +543,7 @@ pub(super) async fn create_service_webview(
                 }
                 // Anything that leaves the service, or that an extra tab asks
                 // for, gets its own tab so the current page stays put.
-                if matches!(url.scheme(), "http" | "https")
-                    && (is_extra || leaves_service(&home_host, &url))
-                {
+                if matches!(url.scheme(), "http" | "https") && (is_extra || opens_in_tab(&url)) {
                     crate::browser::service_tabs::open(&new_window_app, &new_window_service, &url);
                     return NewWindowResponse::Deny;
                 }
@@ -872,12 +869,11 @@ pub(super) async fn create_service_webview(
     Ok(PreloadOutcome::Complete)
 }
 
-/// Whether a link asking for a new window belongs somewhere other than the
-/// service's page. Sign-in pages stay, so the service can finish logging in.
-fn leaves_service(home_host: &str, url: &Url) -> bool {
-    let bare = |host: &str| host.trim_start_matches("www.").to_ascii_lowercase();
-    let host = url.host_str().unwrap_or_default();
-    !is_google_auth_host(host) && bare(host) != bare(home_host)
+/// Whether a request for a new window becomes a tab. That includes "Open link
+/// in new window" from the context menu, which WebView2 reports exactly like a
+/// `target=_blank` click. Sign-in pages stay, so the service can finish logging in.
+fn opens_in_tab(url: &Url) -> bool {
+    !is_google_auth_host(url.host_str().unwrap_or_default())
 }
 
 fn creation_blocked(
@@ -926,19 +922,13 @@ pub(crate) fn open_service_profile(
 
 #[cfg(test)]
 mod tab_tests {
-    use super::{leaves_service, Url};
+    use super::{opens_in_tab, Url};
 
     #[test]
-    fn only_the_service_host_stays_in_its_first_tab() {
-        let leaves = |url| leaves_service("web.whatsapp.com", &Url::parse(url).unwrap());
-        assert!(!leaves("https://web.whatsapp.com/send"));
-        assert!(leaves("https://example.com/"));
-        assert!(leaves("https://faq.whatsapp.com/"));
-        assert!(leaves("https://web.whatsapp.com.evil.test/"));
-        assert!(!leaves("https://accounts.google.com/signin"));
-        assert!(!leaves_service(
-            "example.com",
-            &Url::parse("https://www.example.com/").unwrap()
-        ));
+    fn new_windows_become_tabs_except_sign_in() {
+        let tab = |url| opens_in_tab(&Url::parse(url).unwrap());
+        assert!(tab("https://web.whatsapp.com/send"));
+        assert!(tab("https://example.com/"));
+        assert!(!tab("https://accounts.google.com/signin"));
     }
 }
