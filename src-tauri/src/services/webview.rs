@@ -389,11 +389,9 @@ pub(super) async fn create_service_webview(
     }
     // The browser page starts blank, or where it was when last unloaded.
     let is_browser = crate::browser::is_browser(win.app_handle(), service_id);
-    let url = if is_browser {
-        crate::browser::start_page(win.app_handle())
-    } else {
-        url
-    };
+    let tab = is_browser.then(|| crate::browser::active_tab(win.app_handle()));
+    let url = tab.as_ref().map_or(url, |(_, url)| url.clone());
+    let tab = tab.map(|(key, _)| key);
     let recipe_origin = url.origin().ascii_serialization();
     let host = url.host_str().unwrap_or("").to_ascii_lowercase();
     // Recipe runtime (DOM unread-count scraping -> __pakeUnread), best effort.
@@ -407,7 +405,10 @@ pub(super) async fn create_service_webview(
     if let Some(outcome) = creation_blocked(state, win, service_id, creation, automatic) {
         return Ok(outcome);
     }
-    let label = format!("svc-{service_id}");
+    let label = match tab {
+        Some(key) => crate::browser::tab_label(service_id, key),
+        None => format!("svc-{service_id}"),
+    };
     #[cfg(windows)]
     // Unloading would lose the browser's history and form input.
     let suspension = super::suspension::windows::preference_for(state, service_id, recipe_id, &url)
@@ -464,6 +465,7 @@ pub(super) async fn create_service_webview(
     // IPC shim injected into ALL services (Synology Chat and others depend on it).
     let shortcut_app = win.app_handle().clone();
     let shortcut_nonce_for_navigation = service_shortcut_nonce.clone();
+    let tab_nonce = service_shortcut_nonce.clone();
     let new_window_app = win.app_handle().clone();
     let new_window_label = label.clone();
     let new_window_service = service_id.to_string();
@@ -476,6 +478,9 @@ pub(super) async fn create_service_webview(
         // requested switch wins the desired-active race.
         .focused(false)
         .on_navigation(move |url| {
+            if is_browser && crate::browser::take_shortcut(&shortcut_app, url, &tab_nonce) {
+                return false;
+            }
             if url.scheme() != "tauridium-shortcut" {
                 return ipc_security::service_navigation_allowed(url);
             }
@@ -504,6 +509,11 @@ pub(super) async fn create_service_webview(
                 }
                 if features.size().is_some() && url.scheme() != "mailto" {
                     return NewWindowResponse::Allow;
+                }
+                // Inside the browser a new window becomes a new tab.
+                if is_browser && matches!(url.scheme(), "http" | "https") {
+                    crate::browser::open_in_tab(&new_window_app, &url);
+                    return NewWindowResponse::Deny;
                 }
                 if crate::browser::take_link(&new_window_app, &new_window_service, &url) {
                     return NewWindowResponse::Deny;
@@ -542,6 +552,13 @@ pub(super) async fn create_service_webview(
     if let Some(ua) = ua.as_deref() {
         builder = builder.user_agent(ua);
     }
+    if let Some(key) = tab {
+        builder = builder
+            .initialization_script(crate::browser::shortcut_script(&service_shortcut_nonce))
+            .on_document_title_changed(move |webview, title| {
+                crate::browser::titled(webview.app_handle(), key, &title);
+            });
+    }
     if let Some(script) = service_shortcut_bridge {
         builder = builder.initialization_script(script);
     }
@@ -566,6 +583,9 @@ pub(super) async fn create_service_webview(
         #[cfg(windows)]
         if payload.url().as_str() == "about:blank" && !is_browser {
             return;
+        }
+        if let (Some(key), PageLoadEvent::Finished) = (tab, payload.event()) {
+            crate::browser::visited(wv.app_handle(), key, payload.url());
         }
         let status = match payload.event() {
             PageLoadEvent::Started => {
@@ -741,9 +761,12 @@ pub(super) async fn create_service_webview(
         }
     }
     if !creation.commit(|| {
-        state
-            .badges
-            .register(service_id, Arc::clone(&badge_view), webview.clone());
+        // Unread badges mean nothing for browser tabs.
+        if !is_browser {
+            state
+                .badges
+                .register(service_id, Arc::clone(&badge_view), webview.clone());
+        }
         state.created.lock().unwrap().insert(service_id.to_string());
         #[cfg(windows)]
         state.hibernated.lock().unwrap().remove(service_id);

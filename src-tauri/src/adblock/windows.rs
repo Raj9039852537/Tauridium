@@ -102,7 +102,7 @@ pub(crate) fn reapply(app: &AppHandle) {
 
 pub(crate) fn start_picker(app: &AppHandle, service_id: &str) -> Result<(), String> {
     let webview = app
-        .get_webview(&format!("svc-{service_id}"))
+        .get_webview(&crate::browser::label(app, service_id))
         .ok_or("Open the service first")?;
     app.state::<Adblock>()
         .picking

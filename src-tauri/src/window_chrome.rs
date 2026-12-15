@@ -414,7 +414,7 @@ pub(crate) async fn open_window_menu(app: AppHandle, index: usize, x: f64) -> Re
             .clone();
         let target = active
             .as_ref()
-            .and_then(|id| app.get_webview(&format!("svc-{id}")))
+            .and_then(|id| app.get_webview(&crate::browser::label(&app, id)))
             .or_else(|| app.get_webview("main"));
         if let Some(view) = target {
             view.set_focus().map_err(|e| e.to_string())?;
@@ -450,7 +450,7 @@ pub(crate) fn focus_window_content(app: AppHandle) -> Result<(), String> {
         .clone();
     let view = active
         .as_ref()
-        .and_then(|id| app.get_webview(&format!("svc-{id}")))
+        .and_then(|id| app.get_webview(&crate::browser::label(&app, id)))
         .or_else(|| app.get_webview("main"))
         .ok_or("Application content is unavailable")?;
     view.set_focus().map_err(|e| e.to_string())

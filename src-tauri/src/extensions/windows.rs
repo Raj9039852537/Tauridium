@@ -288,7 +288,7 @@ unsafe impl Send for Environment {}
 
 fn service_environment(app: &AppHandle, service_id: &str) -> Result<Environment, String> {
     let service = app
-        .get_webview(&format!("svc-{service_id}"))
+        .get_webview(&crate::browser::label(app, service_id))
         .ok_or("Open a service first, then try again")?;
     let (sender, receiver) = std::sync::mpsc::channel();
     service
