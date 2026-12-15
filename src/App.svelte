@@ -25,6 +25,8 @@
   import SettingsAdblock from "./components/SettingsAdblock.svelte";
   import { startElementPicker } from "./lib/blocking";
   import SettingsExtensions from "./components/SettingsExtensions.svelte";
+  import BrowserToolbar from "./components/BrowserToolbar.svelte";
+  import { ensureBrowser, getBrowserSettings, setOpenInBrowser, type BrowserSettings } from "./lib/browser";
   import SettingsUserscripts from "./components/SettingsUserscripts.svelte";
   import SettingsPrivacy from "./components/SettingsPrivacy.svelte";
   import SettingsBackup from "./components/SettingsBackup.svelte";
@@ -690,6 +692,7 @@
     listen("open-add-workspace", openAddWorkspace);
     listen("open-about", openAbout);
     listen("open-downloads", openRecentDownloads);
+    listen("open-in-browser", () => void openBrowser());
     listen("hide-element", () => {
       if (view === "service" && activeId) void pickElement(activeId);
     });
@@ -1291,6 +1294,7 @@
 
   async function loadAfterAuth() {
     [services, workspaces] = await Promise.all([getServices(), getWorkspaces()]);
+    browser = await getBrowserSettings().catch(() => browser);
     await reconcileSavedOrders();
     await refreshNativeServicesMenu();
     await Promise.all(services.map((s) => setServiceFlags(s).catch(() => {})));
@@ -2237,6 +2241,37 @@
     }
   }
 
+  let browser = $state<BrowserSettings>({ serviceId: null, linkServices: [] });
+
+  async function openBrowser() {
+    if (!me) return;
+    try {
+      const id = await ensureBrowser();
+      browser = await getBrowserSettings();
+      let service = services.find((candidate) => candidate.id === id);
+      if (!service) {
+        [services, workspaces] = await Promise.all([getServices(), getWorkspaces()]);
+        await reconcileSavedOrders();
+        await refreshNativeServicesMenu();
+        service = services.find((candidate) => candidate.id === id);
+      }
+      if (!service) throw new Error("The browser service is missing");
+      if (service.isEnabled === false) await setServiceEnabled(service, true);
+      const current = services.find((candidate) => candidate.id === id);
+      if (current && (view !== "service" || activeId !== id)) selectService(current);
+    } catch (failure) {
+      error = `Unable to open the browser: ${failure}`;
+    }
+  }
+
+  async function toggleOpenInBrowser(serviceId: string, enabled: boolean) {
+    try {
+      browser = await setOpenInBrowser(serviceId, enabled);
+    } catch (failure) {
+      error = String(failure);
+    }
+  }
+
   function openRecentDownloads() {
     if (!me) return;
     closeServiceContextMenu();
@@ -3007,6 +3042,7 @@
       {onServiceAreaDragOver}
       {onServiceAreaDrop}
       {openRecentDownloads}
+      {openBrowser}
       downloadsOpen={view === "downloads"}
       {services}
       {toggleSidebarCollapsed}
@@ -3017,6 +3053,7 @@
 
     <section class="stage">
       {#if view === "service"}
+        {#if activeService && activeService.id === browser.serviceId}<BrowserToolbar />{/if}
         {#if activeService}
           {#if serviceLoadError}
             <div class="placeholder">
@@ -3038,6 +3075,9 @@
         {/if}
       {:else if view === "svcSettings" && serviceEditor.settingsSvc}
       <ServiceSettingsPanel
+        isBrowserService={serviceEditor.settingsSvc.id === browser.serviceId}
+        opensInBrowser={browser.linkServices.includes(serviceEditor.settingsSvc.id)}
+        {toggleOpenInBrowser}
         {MANAGED_SERVICE_PAGE_SIZE}
         {appSettings}
         {serviceEditor}
@@ -3399,7 +3439,7 @@
 
   .shell { display: grid; grid-template-columns: var(--sidebar-w, 240px) 1fr; height: 100vh; }
 
-  .stage { display: grid; place-items: center; overflow: auto; }
+  .stage { position: relative; display: grid; place-items: center; overflow: auto; }
   .placeholder { text-align: center; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 12px; }
   .placeholder .spinner {
     width: 32px; height: 32px; border-radius: 50%;

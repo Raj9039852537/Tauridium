@@ -12,6 +12,7 @@
     onServiceAreaDragOver: (e: DragEvent) => void;
     onServiceAreaDrop: (e: DragEvent) => Promise<void>;
     openRecentDownloads: () => void;
+    openBrowser: () => void;
     downloadsOpen: boolean;
     services: Service[];
     toggleSidebarCollapsed: () => void;
@@ -29,6 +30,7 @@
     onServiceAreaDragOver,
     onServiceAreaDrop,
     openRecentDownloads,
+    openBrowser,
     downloadsOpen,
     services,
     toggleSidebarCollapsed,
@@ -75,6 +77,15 @@
           {/each}
         </div>
       </div>
+
+      <button class="downloads-button" type="button" aria-label="Browser" title="Browser: open any website"
+        onclick={openBrowser}>
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <circle cx="10" cy="10" r="7.5"></circle>
+          <path d="M2.5 10h15M10 2.5c-5 5-5 10 0 15 5-5 5-10 0-15"></path>
+        </svg>
+        {#if !appSettings.sidebarCollapsed}<span>Browser</span>{/if}
+      </button>
 
       <button class="downloads-button" type="button" aria-label="Recent downloads" title="Recent downloads"
         aria-current={downloadsOpen ? "page" : undefined} onclick={openRecentDownloads}>

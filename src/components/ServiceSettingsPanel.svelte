@@ -13,6 +13,9 @@
 
   interface Props {
     serviceEditor: ServiceEditorController;
+    isBrowserService: boolean;
+    opensInBrowser: boolean;
+    toggleOpenInBrowser: (serviceId: string, enabled: boolean) => Promise<void>;
     MANAGED_SERVICE_PAGE_SIZE: 100;
     appSettings: AppSettings;
     assignServiceSandbox: (serviceId: string, sandboxId: string) => Promise<void>;
@@ -50,6 +53,9 @@
 
   let {
     serviceEditor,
+    isBrowserService,
+    opensInBrowser,
+    toggleOpenInBrowser,
     MANAGED_SERVICE_PAGE_SIZE,
     appSettings,
     assignServiceSandbox,
@@ -225,6 +231,16 @@
             checked={settingsSvc.trapLinkClicks === true}
             onsave={serviceEditor.saveSetting}
           />
+          {#if !isBrowserService}
+            <div class="setrow">
+              <label class="row-toggle">
+                <input type="checkbox" checked={opensInBrowser}
+                  onchange={(event) => void toggleOpenInBrowser(settingsSvc.id, event.currentTarget.checked)} />
+                <span>Open links in Tauridium Browser</span>
+              </label>
+              <p class="desc">Links that would open a new window load in the Browser page, replacing what it shows. Takes priority over “Open links externally”.</p>
+            </div>
+          {/if}
           <ServiceToggle
             id="service-lifecycle-wake"
             label={"Allow wake up"}

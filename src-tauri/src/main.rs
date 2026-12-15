@@ -5,6 +5,7 @@ mod app_settings;
 mod audit;
 mod backup;
 mod bookmarks;
+mod browser;
 mod browser_privacy;
 mod credentials;
 mod distribution;
@@ -1551,7 +1552,10 @@ fn reposition_active(app: &AppHandle) {
     let Some(win) = app.get_window("main") else {
         return;
     };
-    if let Ok((pos, size)) = service_rect(&win, sw) {
+    if let Ok((mut pos, mut size)) = service_rect(&win, sw) {
+        let bar = browser::bar_height(app, &sid);
+        pos.y += bar;
+        size.height = (size.height - bar).max(0.0);
         if let Some(wv) = app.get_webview(&format!("svc-{sid}")) {
             let _ = wv.set_position(pos);
             let _ = wv.set_size(size);
@@ -2646,6 +2650,7 @@ fn main() {
         .manage(extensions::Extensions::default())
         .manage(userscripts::Userscripts::default())
         .manage(bookmarks::Bookmarks::default())
+        .manage(browser::Browser::default())
         .manage(service_menu::ServiceMenuState::default())
         .manage(window_chrome::WindowChromeState::default())
         .setup(move |app| {
@@ -3018,6 +3023,12 @@ fn main() {
             extensions::set_extension_enabled,
             extensions::remove_extension,
             extensions::open_extension_page,
+            browser::get_browser_settings,
+            browser::ensure_browser,
+            browser::browser_open,
+            browser::browser_history,
+            browser::browser_location,
+            browser::set_open_in_browser,
             bookmarks::get_bookmarks,
             bookmarks::save_bookmark,
             bookmarks::remove_bookmark,
