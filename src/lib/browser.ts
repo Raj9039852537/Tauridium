@@ -9,6 +9,7 @@ export interface BrowserTab {
   key: number;
   url: string;
   title: string;
+  bookmark?: string | null;
 }
 
 export interface BrowserTabs {
@@ -25,6 +26,9 @@ export const browserNav = (action: "back" | "forward" | "reload") => invoke<void
 export const browserState = () => invoke<BrowserTabs>("browser_state");
 export const browserTab = (action: TabAction, key: number | null = null) =>
   invoke<BrowserTabs>("browser_tab", { action, key });
+export const getServiceTabs = (serviceId: string) => invoke<BrowserTabs>("get_service_tabs", { serviceId });
+export const serviceTab = (serviceId: string, action: Exclude<TabAction, "new">, key: number | null = null) =>
+  invoke<BrowserTabs>("service_tab", { serviceId, action, key });
 export const browserFocusBar = () => invoke<void>("browser_focus_bar");
 export const setOpenInBrowser = (serviceId: string, enabled: boolean) =>
   invoke<BrowserSettings>("set_open_in_browser", { serviceId, enabled });

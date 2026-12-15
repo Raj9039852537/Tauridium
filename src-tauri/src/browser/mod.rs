@@ -6,6 +6,7 @@
 #[cfg(any(windows, test))]
 mod default;
 mod history;
+pub(crate) mod service_tabs;
 mod tabs;
 
 use crate::{
@@ -34,6 +35,7 @@ pub(crate) struct Settings {
 pub(crate) struct Browser {
     settings: Mutex<Option<Settings>>,
     tabs: Mutex<Option<tabs::Tabs>>,
+    service_tabs: Mutex<std::collections::HashMap<String, tabs::Tabs>>,
     history: Mutex<Option<history::History>>,
     /// Links from other apps, waiting for a signed-in application window.
     external: Mutex<Vec<Url>>,
@@ -86,7 +88,7 @@ pub(crate) fn bar_height(app: &AppHandle, service_id: &str) -> f64 {
     if is_browser(app, service_id) {
         BAR_HEIGHT + *app.state::<Browser>().panel.lock().unwrap()
     } else {
-        0.0
+        service_tabs::strip_height(app, service_id)
     }
 }
 
@@ -190,7 +192,7 @@ pub(crate) fn label(app: &AppHandle, service_id: &str) -> String {
     if is_browser(app, service_id) {
         tab_label(service_id, read_tabs(app, |tabs| tabs.active))
     } else {
-        format!("svc-{service_id}")
+        service_tabs::label(app, service_id)
     }
 }
 
@@ -267,6 +269,7 @@ fn webview_of(app: &AppHandle) -> Option<Webview> {
 }
 
 fn go(app: &AppHandle, url: Url) -> Result<(), String> {
+    edit_tabs(app, tabs::Tabs::unmark);
     match webview_of(app) {
         // The page load records the visit.
         Some(webview) => webview
@@ -300,6 +303,44 @@ pub(crate) fn open_in_tab(app: &AppHandle, url: &Url) {
         Err(error) => eprintln!("{error}"),
     }
     let _ = app.emit_to(EventTarget::webview("main"), "open-in-browser", ());
+}
+
+/// Show a bookmark of `service_id` in its own tab.
+pub(crate) fn open_bookmark(
+    app: &AppHandle,
+    service_id: &str,
+    id: &str,
+    title: &str,
+    url: &Url,
+) -> Result<(), String> {
+    if !is_browser(app, service_id) {
+        return service_tabs::open_bookmark(app, service_id, id, title, url);
+    }
+    // Whether the existing webview of the target tab has to load the address.
+    let load = edit_tabs(app, |tabs| -> Result<bool, String> {
+        match tabs.of_bookmark(id) {
+            Some(key) => {
+                let again = tabs.active == key;
+                tabs.select(key);
+                Ok(again)
+            }
+            None => {
+                let reused = tabs.open(url.as_str())?;
+                tabs.mark(id, title);
+                Ok(reused)
+            }
+        }
+    })?;
+    report(edit_history(app, |history| {
+        history.record(url.as_str(), now())
+    }));
+    if load {
+        if let Some(page) = webview_of(app) {
+            page.navigate(url.clone())
+                .map_err(|error| format!("Unable to open the bookmark: {error}"))?;
+        }
+    }
+    Ok(())
 }
 
 /// Route a link from another service. Returns false if that service did not ask.
@@ -469,8 +510,12 @@ pub(crate) fn browser_focus_bar(app: AppHandle, webview: Webview) -> Result<(), 
 
 /// Tab shortcuts pressed while a page has keyboard focus. The private nonce is
 /// held only by this script, so a site cannot forge the navigation.
-pub(crate) fn shortcut_script(nonce: &str) -> String {
-    include_str!("shortcuts.js").replace("__NONCE__", nonce)
+/// A service tab takes only the keys that move between or close tabs, so the
+/// service keeps Ctrl+T, Ctrl+L and Ctrl+H.
+pub(crate) fn shortcut_script(nonce: &str, browser: bool) -> String {
+    include_str!("shortcuts.js")
+        .replace("__NONCE__", nonce)
+        .replace("__BROWSER__", if browser { "true" } else { "false" })
 }
 
 /// Returns true if the navigation was a tab shortcut.

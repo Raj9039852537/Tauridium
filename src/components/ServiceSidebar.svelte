@@ -8,6 +8,8 @@
     appVer: string;
     /** The service on screen, whose bookmarks are listed; null on other views. */
     bookmarkServiceId: string | null;
+    /** Reveals the tab a bookmark was just opened in. */
+    onBookmarkOpened: () => Promise<void>;
     me: MeUser;
     onServiceAreaDragOver: (e: DragEvent) => void;
     onServiceAreaDrop: (e: DragEvent) => Promise<void>;
@@ -26,6 +28,7 @@
     appSettings,
     appVer,
     bookmarkServiceId,
+    onBookmarkOpened,
     me,
     onServiceAreaDragOver,
     onServiceAreaDrop,
@@ -72,7 +75,7 @@
           {#each visibleServices as s (s.id)}
             {@render row(s)}
             {#if s.id === bookmarkServiceId}
-              <ServiceBookmarks serviceId={s.id} collapsed={appSettings.sidebarCollapsed} />
+              <ServiceBookmarks serviceId={s.id} collapsed={appSettings.sidebarCollapsed} onopen={onBookmarkOpened} />
             {/if}
           {/each}
         </div>

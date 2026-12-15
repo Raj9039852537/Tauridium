@@ -2,7 +2,7 @@
   import { getBookmarks, openBookmark, removeBookmark, saveBookmark, type Bookmark } from "../lib/bookmarks";
 
   // Mounted per service (keyed by the parent), so state never crosses services.
-  let { serviceId, collapsed }: { serviceId: string; collapsed: boolean } = $props();
+  let { serviceId, collapsed, onopen }: { serviceId: string; collapsed: boolean; onopen: () => Promise<void> } = $props();
 
   let items = $state<Bookmark[]>([]);
   let managing = $state(false);
@@ -37,7 +37,7 @@
   {#each items as item (item.id)}
     <div class="entry">
       <button type="button" class="open" title={`${item.title}\n${item.url}`} aria-label={item.title}
-        onclick={() => attempt(() => openBookmark(serviceId, item.id))}>
+        onclick={() => attempt(async () => { await openBookmark(serviceId, item.id); await onopen(); })}>
         {collapsed ? initial(item.title) : item.title}
       </button>
       {#if managing && !collapsed}

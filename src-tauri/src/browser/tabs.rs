@@ -12,6 +12,9 @@ pub(crate) struct Tab {
     /// Empty on a blank tab.
     pub url: String,
     pub title: String,
+    /// The bookmark this tab was opened from, so it is not opened twice.
+    #[serde(default)]
+    pub bookmark: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -71,7 +74,15 @@ impl Tabs {
             .iter()
             .position(|tab| tab.key == self.active)
             .map_or(self.tabs.len(), |index| index + 1);
-        self.tabs.insert(at, Tab { key, url, title });
+        self.tabs.insert(
+            at,
+            Tab {
+                key,
+                url,
+                title,
+                bookmark: None,
+            },
+        );
         self.active = key;
         Ok(key)
     }
@@ -92,6 +103,35 @@ impl Tabs {
         }
         self.add(url.to_owned(), String::new())?;
         Ok(false)
+    }
+
+    /// Always a new tab. Service tabs use this: their first tab is the service
+    /// itself, has no address of its own and must never be taken over.
+    pub(crate) fn push(&mut self, url: &str) -> Result<u32, String> {
+        self.add(url.to_owned(), String::new())
+    }
+
+    pub(crate) fn of_bookmark(&self, id: &str) -> Option<u32> {
+        self.tabs
+            .iter()
+            .find(|tab| tab.bookmark.as_deref() == Some(id))
+            .map(|tab| tab.key)
+    }
+
+    /// Tie the visible tab to a bookmark, with its name until the page has one.
+    pub(crate) fn mark(&mut self, id: &str, title: &str) {
+        let active = self.active;
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.key == active) {
+            tab.bookmark = Some(id.to_owned());
+            tab.title = title.to_owned();
+        }
+    }
+
+    pub(crate) fn unmark(&mut self) {
+        let active = self.active;
+        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.key == active) {
+            tab.bookmark = None;
+        }
     }
 
     pub(crate) fn select(&mut self, key: u32) -> bool {
@@ -133,6 +173,10 @@ impl Tabs {
             return Ok(false);
         };
         self.add(tab.url, tab.title)?;
+        let active = self.active;
+        if let Some(added) = self.tabs.iter_mut().find(|t| t.key == active) {
+            added.bookmark = tab.bookmark;
+        }
         Ok(true)
     }
 
@@ -149,7 +193,10 @@ impl Tabs {
         match self.tabs.iter_mut().find(|tab| tab.key == key) {
             Some(tab) if tab.url != url => {
                 tab.url = url.to_owned();
-                tab.title.clear();
+                // A bookmark's name stays until the page reports its own.
+                if tab.bookmark.is_none() {
+                    tab.title.clear();
+                }
                 true
             }
             _ => false,
@@ -198,6 +245,22 @@ mod tests {
             tabs.open("").unwrap();
         }
         assert!(tabs.open("").is_err());
+    }
+
+    #[test]
+    fn bookmark_tabs_leave_the_first_tab_alone() {
+        let mut tabs = Tabs::default();
+        let key = tabs.push("https://a.test/inbox").unwrap();
+        tabs.mark("b1", "Inbox");
+        assert_ne!(key, 0);
+        assert_eq!(tabs.tabs[0].url, "");
+        assert_eq!(tabs.of_bookmark("b1"), Some(key));
+        tabs.visit(key, "https://a.test/inbox/1");
+        assert_eq!(tabs.current().title, "Inbox");
+        tabs.close(key);
+        assert_eq!(tabs.of_bookmark("b1"), None);
+        tabs.reopen().unwrap();
+        assert!(tabs.of_bookmark("b1").is_some());
     }
 
     #[test]
