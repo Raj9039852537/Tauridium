@@ -26,7 +26,8 @@
   import { startElementPicker } from "./lib/blocking";
   import SettingsExtensions from "./components/SettingsExtensions.svelte";
   import BrowserToolbar from "./components/BrowserToolbar.svelte";
-  import { ensureBrowser, getBrowserSettings, setOpenInBrowser, type BrowserSettings } from "./lib/browser";
+  import { browserTakeExternal, ensureBrowser, getBrowserSettings, setOpenInBrowser, type BrowserSettings } from "./lib/browser";
+  import SettingsDefaultBrowser from "./components/SettingsDefaultBrowser.svelte";
   import SettingsUserscripts from "./components/SettingsUserscripts.svelte";
   import SettingsPrivacy from "./components/SettingsPrivacy.svelte";
   import SettingsBackup from "./components/SettingsBackup.svelte";
@@ -693,6 +694,8 @@
     listen("open-about", openAbout);
     listen("open-downloads", openRecentDownloads);
     listen("open-in-browser", () => void openBrowser());
+    // Before sign-in the link stays queued; loadAfterAuth collects it.
+    listen("external-link", () => { if (me) void browserTakeExternal(); });
     listen("hide-element", () => {
       if (view === "service" && activeId) void pickElement(activeId);
     });
@@ -1307,6 +1310,7 @@
     const first = selectWorkspace(startupWorkspace, false);
     preloadRest(first?.id);
     hydrateServiceIcons();
+    void browserTakeExternal().catch(() => {});
   }
 
   function preloadCandidate(id: string) {
@@ -3186,6 +3190,7 @@
                 {saveAppSetting}
                 {trayWord}
               />
+              <SettingsDefaultBrowser />
             {:else if settingsTab === "services"}
               <SettingsServices
                 {osKind}

@@ -23,6 +23,7 @@ static DIAGNOSTICS: OnceLock<StartupDiagnostics> = OnceLock::new();
 fn diagnostics_requested() -> bool {
     std::env::args_os()
         .skip(1)
+        .take_while(|arg| arg.as_os_str() != OsStr::new("--"))
         .any(|arg| arg.as_os_str() == OsStr::new(STARTUP_DIAGNOSTICS_FLAG))
 }
 

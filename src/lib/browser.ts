@@ -39,3 +39,13 @@ export interface HistoryEntry {
 export const browserSuggest = (text: string, limit: number) => invoke<HistoryEntry[]>("browser_suggest", { text, limit });
 export const browserForget = (url: string | null) => invoke<void>("browser_forget", { url });
 export const browserPanel = (height: number) => invoke<void>("browser_panel", { height });
+
+export interface DefaultBrowserStatus {
+  supported: boolean;
+  registered: boolean;
+}
+
+export const browserTakeExternal = () => invoke<void>("browser_take_external");
+export const defaultBrowserStatus = () => invoke<DefaultBrowserStatus>("default_browser_status");
+export const registerDefaultBrowser = () => invoke<DefaultBrowserStatus>("register_default_browser");
+export const unregisterDefaultBrowser = () => invoke<DefaultBrowserStatus>("unregister_default_browser");

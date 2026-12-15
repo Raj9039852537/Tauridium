@@ -2,6 +2,9 @@
 //! can visit any website and can receive links clicked in other services.
 //! Every tab is a webview of that service, labelled `svc-{id}:{tab}`.
 
+// Only Windows registers Tauridium as a browser.
+#[cfg(any(windows, test))]
+mod default;
 mod history;
 mod tabs;
 
@@ -32,6 +35,8 @@ pub(crate) struct Browser {
     settings: Mutex<Option<Settings>>,
     tabs: Mutex<Option<tabs::Tabs>>,
     history: Mutex<Option<history::History>>,
+    /// Links from other apps, waiting for a signed-in application window.
+    external: Mutex<Vec<Url>>,
     /// Extra room below the address bar while suggestions are listed.
     panel: Mutex<f64>,
 }
@@ -522,6 +527,79 @@ pub(crate) fn browser_panel(app: AppHandle, webview: Webview, height: f64) -> Re
     Ok(())
 }
 
+/// The link another app asked for: the argument after `--`.
+fn launch_link(args: &[String]) -> Option<Url> {
+    let after = args.iter().position(|arg| arg == "--")? + 1;
+    let url = Url::parse(args.get(after)?).ok()?;
+    (matches!(url.scheme(), "http" | "https") && service_navigation_allowed(&url)).then_some(url)
+}
+
+/// Queue a link given on the command line of this or a second launch.
+pub(crate) fn receive_launch(app: &AppHandle, args: &[String]) {
+    let Some(url) = launch_link(args) else {
+        return;
+    };
+    let state = app.state::<Browser>();
+    let mut queue = state.external.lock().unwrap();
+    if queue.len() < 10 {
+        queue.push(url);
+    }
+    drop(queue);
+    let _ = app.emit_to(EventTarget::webview("main"), "external-link", ());
+}
+
+/// Open the queued links in tabs. Called once the window can show them.
+#[tauri::command]
+pub(crate) async fn browser_take_external(app: AppHandle, webview: Webview) -> Result<(), String> {
+    require_shell(&webview)?;
+    let links = std::mem::take(&mut *app.state::<Browser>().external.lock().unwrap());
+    for url in links {
+        open_in_tab(&app, &url);
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub(crate) struct DefaultStatus {
+    supported: bool,
+    registered: bool,
+}
+
+#[tauri::command]
+pub(crate) fn default_browser_status(webview: Webview) -> Result<DefaultStatus, String> {
+    require_shell(&webview)?;
+    Ok(DefaultStatus {
+        supported: cfg!(windows),
+        #[cfg(windows)]
+        registered: default::registered(),
+        #[cfg(not(windows))]
+        registered: false,
+    })
+}
+
+/// Register, then let the user choose Tauridium on the Windows settings page.
+#[tauri::command]
+pub(crate) fn register_default_browser(webview: Webview) -> Result<DefaultStatus, String> {
+    require_shell(&webview)?;
+    #[cfg(windows)]
+    {
+        default::register()?;
+        crate::open_external(&format!(
+            "ms-settings:defaultapps?registeredAppUser={}",
+            default::APP_NAME
+        ))?;
+    }
+    default_browser_status(webview)
+}
+
+#[tauri::command]
+pub(crate) fn unregister_default_browser(webview: Webview) -> Result<DefaultStatus, String> {
+    require_shell(&webview)?;
+    #[cfg(windows)]
+    default::unregister()?;
+    default_browser_status(webview)
+}
+
 #[tauri::command]
 pub(crate) fn set_open_in_browser(
     app: AppHandle,
@@ -544,7 +622,16 @@ pub(crate) fn set_open_in_browser(
 
 #[cfg(test)]
 mod tests {
-    use super::address;
+    use super::{address, launch_link};
+
+    #[test]
+    fn takes_only_a_web_link_after_the_terminator() {
+        let args = |list: &[&str]| list.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        assert!(launch_link(&args(&["--", "https://a.test/"])).is_some());
+        assert!(launch_link(&args(&["https://a.test/"])).is_none());
+        assert!(launch_link(&args(&["--", "file:///c:/x"])).is_none());
+        assert!(launch_link(&args(&["--"])).is_none());
+    }
 
     #[test]
     fn reads_addresses_and_searches() {
