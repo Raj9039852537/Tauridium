@@ -6,7 +6,7 @@
     var key = e.key.toLowerCase();
     var action = e.shiftKey
       ? (key === "t" ? "reopen" : null)
-      : { t: "new", w: "close", l: "address", pageup: "previous", pagedown: "next" }[key];
+      : { t: "new", w: "close", l: "address", pageup: "previous", pagedown: "next", h: "history" }[key];
     if (!action) return;
     e.preventDefault();
     e.stopImmediatePropagation();

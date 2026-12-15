@@ -2,6 +2,7 @@
 //! can visit any website and can receive links clicked in other services.
 //! Every tab is a webview of that service, labelled `svc-{id}:{tab}`.
 
+mod history;
 mod tabs;
 
 use crate::{
@@ -30,6 +31,9 @@ pub(crate) struct Settings {
 pub(crate) struct Browser {
     settings: Mutex<Option<Settings>>,
     tabs: Mutex<Option<tabs::Tabs>>,
+    history: Mutex<Option<history::History>>,
+    /// Extra room below the address bar while suggestions are listed.
+    panel: Mutex<f64>,
 }
 
 fn file(app: &AppHandle) -> Result<PathBuf, String> {
@@ -75,7 +79,7 @@ pub(crate) fn is_browser(app: &AppHandle, service_id: &str) -> bool {
 /// Space to leave above a service webview.
 pub(crate) fn bar_height(app: &AppHandle, service_id: &str) -> f64 {
     if is_browser(app, service_id) {
-        BAR_HEIGHT
+        BAR_HEIGHT + *app.state::<Browser>().panel.lock().unwrap()
     } else {
         0.0
     }
@@ -112,6 +116,46 @@ fn edit_tabs<T>(app: &AppHandle, edit: impl FnOnce(&mut tabs::Tabs) -> T) -> T {
         eprintln!("Unable to save browser tabs: {error}");
     }
     result
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |time| time.as_secs())
+}
+
+fn history_file(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(file(app)?.with_file_name("browser-history.json"))
+}
+
+fn with_history<T>(app: &AppHandle, run: impl FnOnce(&mut history::History) -> T) -> T {
+    let state = app.state::<Browser>();
+    let mut slot = state.history.lock().unwrap();
+    run(slot.get_or_insert_with(|| {
+        history::History(
+            history_file(app)
+                .ok()
+                .and_then(|path| std::fs::read(path).ok())
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .unwrap_or_default(),
+        )
+    }))
+}
+
+/// Change the history and save it.
+fn edit_history(app: &AppHandle, edit: impl FnOnce(&mut history::History)) -> Result<(), String> {
+    with_history(app, |history| {
+        edit(history);
+        let bytes = serde_json::to_vec(&history.0).map_err(|error| error.to_string())?;
+        private_file::write(&history_file(app)?, &bytes)
+            .map_err(|error| format!("Unable to save browsing history: {error}"))
+    })
+}
+
+fn report(result: Result<(), String>) {
+    if let Err(error) = result {
+        eprintln!("{error}");
+    }
 }
 
 fn page_url(value: &str) -> Url {
@@ -163,12 +207,26 @@ pub(crate) fn visited(app: &AppHandle, key: u32, url: &Url) {
         });
         if changed {
             edit_tabs(app, |tabs| tabs.visit(key, url.as_str()));
+            report(edit_history(app, |history| {
+                history.record(url.as_str(), now())
+            }));
         }
     }
 }
 
 pub(crate) fn titled(app: &AppHandle, key: u32, title: &str) {
-    edit_tabs(app, |tabs| tabs.retitle(key, title));
+    let url = edit_tabs(app, |tabs| {
+        tabs.retitle(key, title);
+        tabs.tabs
+            .iter()
+            .find(|tab| tab.key == key)
+            .map(|tab| tab.url.clone())
+    });
+    if let Some(url) = url {
+        if with_history(app, |history| history.retitle(&url, title)) {
+            report(edit_history(app, |_| {}));
+        }
+    }
 }
 
 /// What typing `input` in the address bar should load: an address, or a search.
@@ -204,21 +262,26 @@ fn webview_of(app: &AppHandle) -> Option<Webview> {
 }
 
 fn go(app: &AppHandle, url: Url) -> Result<(), String> {
-    edit_tabs(app, |tabs| {
-        let key = tabs.active;
-        tabs.visit(key, url.as_str())
-    });
     match webview_of(app) {
+        // The page load records the visit.
         Some(webview) => webview
             .navigate(url)
             .map_err(|error| format!("Unable to open the page: {error}")),
         // Creation picks the address up.
-        None => Ok(()),
+        None => {
+            let key = read_tabs(app, |tabs| tabs.active);
+            visited(app, key, &url);
+            Ok(())
+        }
     }
 }
 
 /// Open a link in its own tab and bring the browser page to the front.
 pub(crate) fn open_in_tab(app: &AppHandle, url: &Url) {
+    // The address is already in the tab when it loads, so count the visit here.
+    report(edit_history(app, |history| {
+        history.record(url.as_str(), now())
+    }));
     match edit_tabs(app, |tabs| tabs.open(url.as_str())) {
         // A blank tab was reused; its webview, if any, must load the address.
         Ok(true) => {
@@ -415,6 +478,48 @@ pub(crate) fn take_shortcut(app: &AppHandle, url: &Url, nonce: &str) -> bool {
         let _ = app.emit_to(EventTarget::webview("main"), "browser-shortcut", action);
     }
     true
+}
+
+#[tauri::command]
+pub(crate) async fn browser_suggest(
+    app: AppHandle,
+    webview: Webview,
+    text: String,
+    limit: usize,
+) -> Result<Vec<history::Entry>, String> {
+    require_shell(&webview)?;
+    Ok(with_history(&app, |history| {
+        history.suggest(&text, limit.min(200), now())
+    }))
+}
+
+/// Forget one address, or everything when none is given.
+#[tauri::command]
+pub(crate) async fn browser_forget(
+    app: AppHandle,
+    webview: Webview,
+    url: Option<String>,
+) -> Result<(), String> {
+    require_shell(&webview)?;
+    edit_history(&app, |history| match url {
+        Some(url) => history.remove(&url),
+        None => history.0.clear(),
+    })
+}
+
+/// Pages are native views drawn over the window, so a list under the address
+/// bar is only visible if the page moves down to make room for it.
+#[tauri::command]
+pub(crate) fn browser_panel(app: AppHandle, webview: Webview, height: f64) -> Result<(), String> {
+    require_shell(&webview)?;
+    let height = if height.is_finite() {
+        height.clamp(0.0, 4000.0)
+    } else {
+        0.0
+    };
+    *app.state::<Browser>().panel.lock().unwrap() = height;
+    crate::reposition_active(&app);
+    Ok(())
 }
 
 #[tauri::command]
