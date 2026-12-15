@@ -143,8 +143,9 @@ pub(super) fn activate_service_webview(
             if sid == service_id {
                 #[cfg(windows)]
                 super::suspension::windows::activate(&wv);
-                let _ = wv.set_position(pos);
-                let _ = wv.set_size(size);
+                let bar = crate::browser::bar_height(app, &sid);
+                let _ = wv.set_position(LogicalPosition::new(pos.x, pos.y + bar));
+                let _ = wv.set_size(LogicalSize::new(size.width, (size.height - bar).max(0.0)));
                 let _ = wv.show();
                 let _ = wv.set_focus();
                 activated = true;

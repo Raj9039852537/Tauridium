@@ -387,6 +387,13 @@ pub(super) async fn create_service_webview(
             "Service URLs must use an HTTP(S) origin outside the application protocols".into(),
         );
     }
+    // The browser page starts blank, or where it was when last unloaded.
+    let is_browser = crate::browser::is_browser(win.app_handle(), service_id);
+    let url = if is_browser {
+        crate::browser::start_page(win.app_handle())
+    } else {
+        url
+    };
     let recipe_origin = url.origin().ascii_serialization();
     let host = url.host_str().unwrap_or("").to_ascii_lowercase();
     // Recipe runtime (DOM unread-count scraping -> __pakeUnread), best effort.
@@ -402,7 +409,9 @@ pub(super) async fn create_service_webview(
     }
     let label = format!("svc-{service_id}");
     #[cfg(windows)]
-    let suspension = super::suspension::windows::preference_for(state, service_id, recipe_id, &url);
+    // Unloading would lose the browser's history and form input.
+    let suspension = super::suspension::windows::preference_for(state, service_id, recipe_id, &url)
+        .filter(|_| !is_browser);
     // Start blank so blocking hooks and extensions exist before the first request.
     #[cfg(windows)]
     let initial_url = Url::parse("about:blank").expect("known bootstrap URL");
@@ -457,6 +466,7 @@ pub(super) async fn create_service_webview(
     let shortcut_nonce_for_navigation = service_shortcut_nonce.clone();
     let new_window_app = win.app_handle().clone();
     let new_window_label = label.clone();
+    let new_window_service = service_id.to_string();
     let mut builder = WebviewBuilder::new(label, WebviewUrl::External(initial_url))
         // Service pages must receive native HTML5 file drops (including File objects).
         // Tauri's default handler intercepts them and disables WebView2 external drops;
@@ -494,6 +504,9 @@ pub(super) async fn create_service_webview(
                 }
                 if features.size().is_some() && url.scheme() != "mailto" {
                     return NewWindowResponse::Allow;
+                }
+                if crate::browser::take_link(&new_window_app, &new_window_service, &url) {
+                    return NewWindowResponse::Deny;
                 }
                 if url.scheme() == "mailto"
                     || (open_links_externally && matches!(url.scheme(), "http" | "https"))
@@ -551,7 +564,7 @@ pub(super) async fn create_service_webview(
             return;
         }
         #[cfg(windows)]
-        if payload.url().as_str() == "about:blank" {
+        if payload.url().as_str() == "about:blank" && !is_browser {
             return;
         }
         let status = match payload.event() {
