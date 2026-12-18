@@ -176,8 +176,14 @@ pub(crate) fn attach(webview: &Webview) -> tauri::Result<()> {
     let label = webview.label().to_owned();
     webview.with_webview(move |platform| {
         // SAFETY: Tauri runs this on the UI thread that owns the controller.
-        let installed = unsafe { platform.controller().CoreWebView2() }
-            .and_then(|core| install(app, core, label));
+        let installed = unsafe { platform.controller().CoreWebView2() }.and_then(|core| {
+            // Wry turns the status bar off; it shows a link's address on hover.
+            // SAFETY: Same UI-thread access as above.
+            if let Err(error) = unsafe { core.Settings().and_then(|s| s.SetIsStatusBarEnabled(true)) } {
+                eprintln!("Unable to enable the link status bar: {error}");
+            }
+            install(app, core, label)
+        });
         if let Err(error) = installed {
             eprintln!("Unable to enable userscripts: {error}");
         }
