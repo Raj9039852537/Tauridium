@@ -48,6 +48,7 @@ mod single_instance;
 mod startup_diagnostics;
 mod storage_security;
 mod support_information;
+mod toast_identity;
 mod userscripts;
 mod window_chrome;
 use window_chrome::{focus_window_content, get_window_chrome, open_window_menu};
@@ -2928,6 +2929,13 @@ fn main() {
                 .map(|arg| arg.to_string_lossy().into_owned())
                 .collect();
             browser::receive_launch(app.handle(), &launch);
+            #[cfg(windows)]
+            if let Err(error) = toast_identity::register(
+                &app.config().identifier,
+                app.config().product_name.as_deref().unwrap_or("Tauridium"),
+            ) {
+                startup_diagnostics::log("primary", "notifications.identity_error", &error);
+            }
             adblock::start(app.handle());
             start_badge_poller(app.handle().clone());
             startup_diagnostics::log("primary", "tauri.setup.completed", "Tauri setup completed successfully");
