@@ -3052,7 +3052,7 @@
       {activeWorkspaceName}
       {appSettings}
       {appVer}
-      bookmarkServiceId={view === "service" && activeService && !serviceLoadError && ownValue(statusMap, activeService.id) === "ready" ? activeService.id : null}
+      bookmarkServiceId={view === "service" && activeService && activeService.isEnabled !== false && !serviceLoadError ? activeService.id : null}
       {me}
       {onServiceAreaDragOver}
       {onServiceAreaDrop}
