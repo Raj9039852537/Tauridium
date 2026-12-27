@@ -2,6 +2,8 @@
 
 pub(crate) mod badges;
 pub(crate) mod commands;
+#[cfg(windows)]
+pub(crate) mod context_menu;
 mod creation;
 pub(crate) mod downloads;
 pub(crate) mod hard_reload;
