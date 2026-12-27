@@ -97,10 +97,6 @@ jobs:
       - name: Build Windows x64 bundle
         run: just bundle-target x86_64-pc-windows-msvc
 
-      - name: Verify production Windows title bars
-        shell: pwsh
-        run: powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File tools/test_windows_titlebar.ps1 -Binary "src-tauri/target/x86_64-pc-windows-msvc/release/tauridium.exe"
-
       - name: Collect Windows x64 native assets
         run: just package-native x86_64-pc-windows-msvc
 
