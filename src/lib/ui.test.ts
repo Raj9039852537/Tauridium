@@ -104,6 +104,7 @@ describe("0.4.0 appearance and navigation helpers", () => {
       keyStrokeFromEvent(event("Minus", "-")),
       keyStrokeFromEvent(event("Digit0", "0")),
       keyStrokeFromEvent(event("KeyI", "i", true, true)),
+      keyStrokeFromEvent(event("KeyJ", "j")),
     ];
     expect(strokes).toEqual(Object.values(DEFAULT_KEYBINDINGS));
   });

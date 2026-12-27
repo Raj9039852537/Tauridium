@@ -7,12 +7,12 @@
 
   interface Props {
     appSettings: AppSettings;
-    beginRecording: (action: "quickWorkspaceSwitch" | "quickServiceSwitch" | "openSettings" | "addService" | "addWorkspace" | "toggleSidebar" | "nextService" | "previousService" | "nextWorkspace" | "previousWorkspace" | "reloadService" | "reloadApp" | "zoomIn" | "zoomOut" | "resetZoom" | "toggleDevtools") => void;
+    beginRecording: (action: "quickWorkspaceSwitch" | "quickServiceSwitch" | "openSettings" | "addService" | "addWorkspace" | "toggleSidebar" | "nextService" | "previousService" | "nextWorkspace" | "previousWorkspace" | "reloadService" | "reloadApp" | "zoomIn" | "zoomOut" | "resetZoom" | "toggleDevtools" | "openDownloads") => void;
     keybindingConflicts: Map<string, string[]>;
-    recordingAction: "quickWorkspaceSwitch" | "quickServiceSwitch" | "openSettings" | "addService" | "addWorkspace" | "toggleSidebar" | "nextService" | "previousService" | "nextWorkspace" | "previousWorkspace" | "reloadService" | "reloadApp" | "zoomIn" | "zoomOut" | "resetZoom" | "toggleDevtools" | null;
+    recordingAction: "quickWorkspaceSwitch" | "quickServiceSwitch" | "openSettings" | "addService" | "addWorkspace" | "toggleSidebar" | "nextService" | "previousService" | "nextWorkspace" | "previousWorkspace" | "reloadService" | "reloadApp" | "zoomIn" | "zoomOut" | "resetZoom" | "toggleDevtools" | "openDownloads" | null;
     recordingStrokes: string[];
     saveAppSetting: (key: keyof AppSettings, value: unknown) => Promise<void>;
-    saveKeybinding: (action: "quickWorkspaceSwitch" | "quickServiceSwitch" | "openSettings" | "addService" | "addWorkspace" | "toggleSidebar" | "nextService" | "previousService" | "nextWorkspace" | "previousWorkspace" | "reloadService" | "reloadApp" | "zoomIn" | "zoomOut" | "resetZoom" | "toggleDevtools", binding: string) => Promise<void>;
+    saveKeybinding: (action: "quickWorkspaceSwitch" | "quickServiceSwitch" | "openSettings" | "addService" | "addWorkspace" | "toggleSidebar" | "nextService" | "previousService" | "nextWorkspace" | "previousWorkspace" | "reloadService" | "reloadApp" | "zoomIn" | "zoomOut" | "resetZoom" | "toggleDevtools" | "openDownloads", binding: string) => Promise<void>;
   }
 
   let {

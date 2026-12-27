@@ -369,7 +369,7 @@ pub(crate) fn forget(app: &AppHandle, service_id: &str) {
     }
 }
 
-fn require_shell(webview: &Webview) -> Result<(), String> {
+pub(crate) fn require_shell(webview: &Webview) -> Result<(), String> {
     (webview.label() == "main")
         .then_some(())
         .ok_or_else(|| "Only the application window may control the browser".into())
@@ -510,8 +510,8 @@ pub(crate) fn browser_focus_bar(app: AppHandle, webview: Webview) -> Result<(), 
 
 /// Tab shortcuts pressed while a page has keyboard focus. The private nonce is
 /// held only by this script, so a site cannot forge the navigation.
-/// A service tab takes only the keys that move between or close tabs, so the
-/// service keeps Ctrl+T, Ctrl+L and Ctrl+H.
+/// A service tab takes only the keys that move between, close or address tabs,
+/// so the service keeps Ctrl+T and Ctrl+H.
 pub(crate) fn shortcut_script(nonce: &str, browser: bool) -> String {
     include_str!("shortcuts.js")
         .replace("__NONCE__", nonce)

@@ -60,6 +60,7 @@ pub(crate) struct Request {
 pub(crate) enum Action {
     Settings,
     Reload,
+    HardReload,
     ZoomIn,
     ZoomOut,
     ZoomReset,
@@ -70,7 +71,7 @@ pub(crate) enum Action {
 impl Action {
     fn allowed(self, request: &Request) -> bool {
         match self {
-            Self::Reload => request.enabled,
+            Self::Reload | Self::HardReload => request.enabled,
             Self::ZoomIn => request.zoom_percent < 200,
             Self::ZoomOut => request.zoom_percent > 50,
             Self::ZoomReset => request.zoom_percent != 100,

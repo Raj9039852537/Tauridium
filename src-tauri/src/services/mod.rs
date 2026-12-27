@@ -4,6 +4,7 @@ pub(crate) mod badges;
 pub(crate) mod commands;
 mod creation;
 pub(crate) mod downloads;
+pub(crate) mod hard_reload;
 pub(crate) mod lifecycle;
 pub(crate) mod navigation;
 mod shortcuts;

@@ -29,6 +29,9 @@ export const browserTab = (action: TabAction, key: number | null = null) =>
 export const getServiceTabs = (serviceId: string) => invoke<BrowserTabs>("get_service_tabs", { serviceId });
 export const serviceTab = (serviceId: string, action: Exclude<TabAction, "new">, key: number | null = null) =>
   invoke<BrowserTabs>("service_tab", { serviceId, action, key });
+export const serviceTabOpen = (serviceId: string, input: string) => invoke<void>("service_tab_open", { serviceId, input });
+export const serviceTabNav = (serviceId: string, action: "back" | "forward" | "reload") =>
+  invoke<void>("service_tab_nav", { serviceId, action });
 export const browserFocusBar = () => invoke<void>("browser_focus_bar");
 export const setOpenInBrowser = (serviceId: string, enabled: boolean) =>
   invoke<BrowserSettings>("set_open_in_browser", { serviceId, enabled });

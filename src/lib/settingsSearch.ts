@@ -25,6 +25,7 @@ export const KEYBINDING_SETTINGS = [
   ["zoomOut", "Zoom out", "Decrease page zoom for the active service."],
   ["resetZoom", "Reset zoom", "Restore the active service to 100% page zoom."],
   ["toggleDevtools", "Toggle Developer Tools", "Open or close developer tools for the active service."],
+  ["openDownloads", "Open downloads", "Show the downloads window."],
 ] as const satisfies readonly (readonly [KeybindingAction, string, string])[];
 
 export interface SettingsSearchContext {

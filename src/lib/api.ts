@@ -228,6 +228,11 @@ export function openExternalUrl(url: string): Promise<void> {
   return invoke("open_external_url", { url });
 }
 
+/** Reload the visible page ignoring the cache; false when the service has no page yet. */
+export function hardReloadService(serviceId: string): Promise<boolean> {
+  return invoke("hard_reload_service", { serviceId });
+}
+
 export function reloadActiveService(): Promise<void> {
   return invoke("reload_active_service_command");
 }

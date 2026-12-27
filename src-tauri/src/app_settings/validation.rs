@@ -157,6 +157,7 @@ pub(crate) fn default_app_settings_value() -> Value {
     keybindings.insert("zoomOut".into(), "Ctrl+-".into());
     keybindings.insert("resetZoom".into(), "Ctrl+0".into());
     keybindings.insert("toggleDevtools".into(), "Ctrl+Alt+I".into());
+    keybindings.insert("openDownloads".into(), "Ctrl+J".into());
     settings.insert("keybindings".into(), Value::Object(keybindings));
     settings.insert("sandboxes".into(), Value::Array(Vec::new()));
     settings.insert(

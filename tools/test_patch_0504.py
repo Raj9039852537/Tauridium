@@ -29,6 +29,7 @@ class ShortcutPreloadHibernationPatchTests(unittest.TestCase):
       "reloadService": "Ctrl+R",
       "reloadApp": "Ctrl+Shift+R",
       "toggleDevtools": "Ctrl+Alt+I",
+      "openDownloads": "Ctrl+J",
     }
     for action, binding in defaults.items():
       self.assertIn(f'{action}: "{binding}"', UI)

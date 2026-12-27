@@ -8,7 +8,7 @@ use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 use tauri::Url;
 
-pub(crate) const SHORTCUT_ACTIONS: [&str; 16] = [
+pub(crate) const SHORTCUT_ACTIONS: [&str; 17] = [
     "quickWorkspaceSwitch",
     "quickServiceSwitch",
     "openSettings",
@@ -25,6 +25,7 @@ pub(crate) const SHORTCUT_ACTIONS: [&str; 16] = [
     "zoomOut",
     "resetZoom",
     "toggleDevtools",
+    "openDownloads",
 ];
 
 static SERVICE_SHORTCUT_NONCE_COUNTER: AtomicU64 = AtomicU64::new(0);

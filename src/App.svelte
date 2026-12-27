@@ -65,7 +65,7 @@
   function confirmAsk(message: string): Promise<boolean> {
     return ask(message, { title: "Tauridium", kind: "warning" });
   }
-  import { getServices, getWorkspaces, logout, showService, preloadService, reloadInactiveService, closeService, hibernateService, closeServices, hideServices, setServiceFlags, updateService, createService, createCustomWebsiteService, deleteService, clearServiceCache, getServiceIcon, copyServiceIconCache, clearSandbox, listRecipes, getRecipeStorageInfo, saveCustomRecipe, importCustomRecipe, updateWorkspace, deleteWorkspace, getAppSettings, getWindowChrome, getDistributionInfo, setAppSettings, setServiceOrder, setWorkspaceOrder, syncServicesMenu, setSidebarWidth, setPresentationTitles, exportPortableBundle, exportServiceBundle, getAppMetadata, openExternalUrl, reloadTauridium, showServiceToastOverlay, setServiceZoom, setServiceSuspension, toggleDeveloperTools, reloadActiveService, type MeUser, type Service, type Workspace, type RecipePreview, type RecipeDraft, type RecipeStorageInfo, type AppSettings, type DistributionInfo, type SandboxDefinition, type PortablePayload, type AppMetadata, type DownloadPreferenceOverride } from "./lib/api";
+  import { getServices, getWorkspaces, logout, showService, preloadService, reloadInactiveService, closeService, hibernateService, closeServices, hideServices, setServiceFlags, updateService, createService, createCustomWebsiteService, deleteService, clearServiceCache, getServiceIcon, copyServiceIconCache, clearSandbox, listRecipes, getRecipeStorageInfo, saveCustomRecipe, importCustomRecipe, updateWorkspace, deleteWorkspace, getAppSettings, getWindowChrome, getDistributionInfo, setAppSettings, setServiceOrder, setWorkspaceOrder, syncServicesMenu, setSidebarWidth, setPresentationTitles, exportPortableBundle, exportServiceBundle, getAppMetadata, openExternalUrl, reloadTauridium, showServiceToastOverlay, setServiceZoom, setServiceSuspension, toggleDeveloperTools, reloadActiveService, hardReloadService, type MeUser, type Service, type Workspace, type RecipePreview, type RecipeDraft, type RecipeStorageInfo, type AppSettings, type DistributionInfo, type SandboxDefinition, type PortablePayload, type AppMetadata, type DownloadPreferenceOverride } from "./lib/api";
 
     const auth = createAuthController({
     get error() { return error; },
@@ -1131,6 +1131,7 @@
     if (!service) return;
     if (action === "settings") openContextServiceSettings(service);
     else if (action === "reload" && service.isEnabled !== false) void reloadServiceFromUi(service);
+    else if (action === "hard-reload") void hardReloadFromUi(service);
     else if (action === "zoom-in") void increaseServiceZoom(service);
     else if (action === "zoom-out") void decreaseServiceZoom(service);
     else if (action === "zoom-reset") void resetServiceZoom(service);
@@ -1144,6 +1145,7 @@
       items: [
         { id: `settings-${service.id}`, text: "Settings", action: () => openContextServiceSettings(service) },
         { id: `reload-${service.id}`, text: "Reload", enabled: service.isEnabled !== false, action: () => void reloadServiceFromUi(service) },
+        { id: `hard-reload-${service.id}`, text: "Hard reload (skip cache)", enabled: service.isEnabled !== false, action: () => void hardReloadFromUi(service) },
         { item: "Separator" },
         { id: `zoom-in-${service.id}`, text: `Zoom in (${stepServiceZoomPercent(zoomPercent, 1)}%)`, enabled: zoomPercent < 200, action: () => void increaseServiceZoom(service) },
         { id: `zoom-out-${service.id}`, text: `Zoom out (${stepServiceZoomPercent(zoomPercent, -1)}%)`, enabled: zoomPercent > 50, action: () => void decreaseServiceZoom(service) },
@@ -1813,6 +1815,15 @@
     } catch (err) {
       pendingReloadToasts.delete(service.id);
       error = `Unable to reload ${serviceLabel(service)}: ${err}`;
+    }
+  }
+
+  async function hardReloadFromUi(service: Service) {
+    if (service.isEnabled === false) return;
+    try {
+      if (!(await hardReloadService(service.id))) await reloadServiceFromUi(service);
+    } catch (err) {
+      error = `Unable to hard reload ${serviceLabel(service)}: ${err}`;
     }
   }
 
@@ -2799,6 +2810,7 @@
       case "zoomOut": if (activeService) void decreaseServiceZoom(activeService); break;
       case "resetZoom": if (activeService) void resetServiceZoom(activeService); break;
       case "toggleDevtools": void toggleDeveloperTools(); break;
+      case "openDownloads": openRecentDownloads(); break;
     }
   }
 

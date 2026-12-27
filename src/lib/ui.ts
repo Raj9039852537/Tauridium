@@ -89,6 +89,7 @@ export const DEFAULT_KEYBINDINGS = {
   zoomOut: "Ctrl+-",
   resetZoom: "Ctrl+0",
   toggleDevtools: "Ctrl+Alt+I",
+  openDownloads: "Ctrl+J",
 } as const;
 
 export type KeybindingAction = keyof typeof DEFAULT_KEYBINDINGS;

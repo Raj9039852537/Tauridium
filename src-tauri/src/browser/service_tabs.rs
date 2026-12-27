@@ -7,8 +7,10 @@ use super::{is_browser, require_shell, tab_label, tabs::Tabs, Browser};
 use crate::{require_known_service, AppState};
 use tauri::{AppHandle, Emitter, EventTarget, Manager, State, Url, Webview};
 
-/// Height of the tab strip above a service that has extra tabs.
+/// Height of the tab strip above a service that has extra tabs, and of the
+/// address bar below it that every tab but the service's own page has.
 const STRIP_HEIGHT: f64 = 34.0;
+const ADDRESS_HEIGHT: f64 = 44.0;
 
 fn read<T>(app: &AppHandle, service_id: &str, read: impl FnOnce(&Tabs) -> T) -> T {
     let state = app.state::<Browser>();
@@ -49,10 +51,12 @@ pub(crate) fn has_extra(app: &AppHandle, service_id: &str) -> bool {
 }
 
 pub(crate) fn strip_height(app: &AppHandle, service_id: &str) -> f64 {
-    if has_extra(app, service_id) {
+    if !has_extra(app, service_id) {
+        0.0
+    } else if read(app, service_id, |tabs| tabs.active) == 0 {
         STRIP_HEIGHT
     } else {
-        0.0
+        STRIP_HEIGHT + ADDRESS_HEIGHT
     }
 }
 
@@ -150,7 +154,65 @@ pub(crate) async fn get_service_tabs(
     service_id: String,
 ) -> Result<Tabs, String> {
     require_service(&app, &webview, &state, &service_id)?;
+    // Pages change their address without a load, so note where the tab is now.
+    if let Some((key, _)) = active_extra(&app, &service_id) {
+        if let Some(url) = app
+            .get_webview(&tab_label(&service_id, key))
+            .and_then(|page| page.url().ok())
+        {
+            visited(&app, &service_id, key, &url);
+        }
+    }
     Ok(read(&app, &service_id, Tabs::clone))
+}
+
+/// Load what was typed in the address bar into the visible extra tab.
+#[tauri::command]
+pub(crate) async fn service_tab_open(
+    app: AppHandle,
+    webview: Webview,
+    state: State<'_, AppState>,
+    service_id: String,
+    input: String,
+) -> Result<(), String> {
+    require_service(&app, &webview, &state, &service_id)?;
+    let url = super::address(&input).ok_or("Type an address or a search")?;
+    let (key, _) =
+        active_extra(&app, &service_id).ok_or("The service's own page has no address bar")?;
+    edit(&app, &service_id, Tabs::unmark);
+    match app.get_webview(&tab_label(&service_id, key)) {
+        Some(page) => page
+            .navigate(url)
+            .map_err(|error| format!("Unable to open the page: {error}")),
+        // Creation picks the address up.
+        None => {
+            visited(&app, &service_id, key, &url);
+            Ok(())
+        }
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn service_tab_nav(
+    app: AppHandle,
+    webview: Webview,
+    state: State<'_, AppState>,
+    service_id: String,
+    action: String,
+) -> Result<(), String> {
+    require_service(&app, &webview, &state, &service_id)?;
+    let script = match action.as_str() {
+        "back" => "history.back()",
+        "forward" => "history.forward()",
+        "reload" => "location.reload()",
+        _ => return Err("Unknown tab action".into()),
+    };
+    let (key, _) =
+        active_extra(&app, &service_id).ok_or("The service's own page has no address bar")?;
+    app.get_webview(&tab_label(&service_id, key))
+        .ok_or("The tab has not loaded yet")?
+        .eval(script)
+        .map_err(|error| error.to_string())
 }
 
 /// Change tabs. The application window then shows the service again, which
