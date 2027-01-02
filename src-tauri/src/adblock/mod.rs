@@ -486,5 +486,13 @@ pub(crate) fn start_element_picker(
     }
 }
 
+/// Start the picker from a page's right-click menu.
+#[cfg(windows)]
+pub(crate) fn pick_in_service(app: &AppHandle, service_id: &str) {
+    if let Err(error) = windows::start_picker(app, service_id) {
+        eprintln!("Unable to start the element picker: {error}");
+    }
+}
+
 #[cfg(test)]
 mod tests;

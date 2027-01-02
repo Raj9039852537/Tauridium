@@ -9,6 +9,7 @@ pub(crate) mod downloads;
 pub(crate) mod hard_reload;
 pub(crate) mod lifecycle;
 pub(crate) mod navigation;
+mod page_tools;
 mod shortcuts;
 mod storage;
 pub(crate) mod suspension;

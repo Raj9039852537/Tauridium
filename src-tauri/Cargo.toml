@@ -88,6 +88,7 @@ rfd = { version = "=0.17.2", default-features = false, features = ["common-contr
 arboard = { version = "=3.7.0", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
+tauri-winrt-notification = "=0.8.1"
 webview2-com = "=0.39.1"
 windows-native-keyring-store = "=1.1.0"
 # Already locked by WebView2. Typed Explorer view interfaces repair cold selection.

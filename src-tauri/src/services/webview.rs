@@ -17,6 +17,7 @@ use super::lifecycle::{automatic_preload_blocked, PreloadOutcome};
 use super::navigation::{
     recipe_config, recipe_runtime_allowed, resolve_url, service_custom_url_template_values,
 };
+use super::page_tools;
 use super::shortcuts::{
     next_service_shortcut_nonce, service_shortcut_action_from_url, service_shortcut_bridge_js,
 };
@@ -481,6 +482,7 @@ pub(super) async fn create_service_webview(
     let shortcut_app = win.app_handle().clone();
     let shortcut_nonce_for_navigation = service_shortcut_nonce.clone();
     let tab_nonce = service_shortcut_nonce.clone();
+    let page_nonce = service_shortcut_nonce.clone();
     let new_window_app = win.app_handle().clone();
     let new_window_label = label.clone();
     let new_window_service = service_id.to_string();
@@ -494,6 +496,12 @@ pub(super) async fn create_service_webview(
         .focused(false)
         .on_navigation(move |url| {
             if tab.is_some() && crate::browser::take_shortcut(&shortcut_app, url, &tab_nonce) {
+                return false;
+            }
+            if url.scheme() == page_tools::SCHEME {
+                if let Some(link) = page_tools::external_link(url, &page_nonce) {
+                    let _ = crate::open_external(link.as_str());
+                }
                 return false;
             }
             if url.scheme() != "tauridium-shortcut" {
@@ -512,6 +520,7 @@ pub(super) async fn create_service_webview(
         .initialization_script(REMOTE_TAURI_COMPAT_JS)
         // Prevent duplicated keystrokes caused by duplicate native WKWebView `textInput` events (see Discord search).
         .initialization_script(KEY_DEDUP_JS)
+        .initialization_script(page_tools::script(&service_shortcut_nonce))
         // `target="_blank"` links / `window.open`: sized popups are typically authentication
         // flows and retain the platform's in-app popup behavior. Ordinary HTTP(S) content links
         // follow the per-service preference: navigate this service webview by default, or open
@@ -705,7 +714,8 @@ pub(super) async fn create_service_webview(
                 "download.finished",
                 "native download engine reported successful completion",
             );
-            let _ = show_system_notification(webview.app_handle(), "Tauridium", Some(&message));
+            let _ =
+                show_system_notification(webview.app_handle(), "Tauridium", Some(&message), None);
             let app = webview.app_handle();
             let mut recorded = false;
             download_creation.commit(|| {

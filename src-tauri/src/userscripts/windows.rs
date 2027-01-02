@@ -184,8 +184,12 @@ pub(crate) fn attach(webview: &Webview) -> tauri::Result<()> {
             {
                 eprintln!("Unable to enable the link status bar: {error}");
             }
-            if let Err(error) = crate::services::context_menu::install(&core) {
-                eprintln!("Unable to extend the page menu: {error}");
+            if let Some(service) = crate::browser::service_of(&label) {
+                if let Err(error) =
+                    crate::services::context_menu::install(app.clone(), service.to_owned(), &core)
+                {
+                    eprintln!("Unable to extend the page menu: {error}");
+                }
             }
             install(app, core, label)
         });

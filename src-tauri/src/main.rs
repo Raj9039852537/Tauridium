@@ -1146,11 +1146,57 @@ fn open_external_url(url: String) -> Result<(), String> {
     open_external(parsed.as_str())
 }
 
+/// A toast whose click brings the window forward and selects `service_id`. The
+/// notification plugin reports no clicks, so Windows toasts are built directly.
+#[cfg(all(windows, feature = "native-distribution", not(feature = "flatpak")))]
+fn show_clickable_toast(
+    app: &AppHandle,
+    title: &str,
+    body: Option<&str>,
+    service_id: &str,
+) -> Result<(), String> {
+    use tauri_winrt_notification::Toast;
+    // Same rule as the plugin: a build run from `target\debug` has no identity of its own.
+    let exe = tauri::utils::platform::current_exe().map_err(|error| error.to_string())?;
+    let in_target = exe
+        .parent()
+        .map(|dir| dir.ends_with("target\\debug") || dir.ends_with("target\\release"))
+        .unwrap_or(false);
+    let identifier = app.config().identifier.clone();
+    let app_id = if in_target {
+        Toast::POWERSHELL_APP_ID
+    } else {
+        identifier.as_str()
+    };
+    let (handle, service) = (app.clone(), service_id.to_owned());
+    let mut toast = Toast::new(app_id).title(title);
+    if let Some(body) = body.filter(|body| !body.is_empty()) {
+        toast = toast.text1(body);
+    }
+    toast
+        .on_activated(move |_| {
+            let (again, service) = (handle.clone(), service.clone());
+            let _ = handle.run_on_main_thread(move || {
+                show_main(&again);
+                let _ = again.emit("select-service-id", service);
+            });
+            Ok(())
+        })
+        .show()
+        .map_err(|error| format!("Unable to show system notification: {error}"))
+}
+
 fn show_system_notification(
     app: &AppHandle,
     title: &str,
     body: Option<&str>,
+    service_id: Option<&str>,
 ) -> Result<(), String> {
+    #[cfg(all(windows, feature = "native-distribution", not(feature = "flatpak")))]
+    if let Some(service_id) = service_id {
+        return show_clickable_toast(app, title, body, service_id);
+    }
+    let _ = service_id;
     // `app` is used by the native notification plugin; Flatpak notifications go directly
     // through the portal and deliberately do not initialize that plugin.
     let _ = app;

@@ -815,7 +815,7 @@ fn apply_poll(
             break;
         }
         let _ = if private {
-            show_system_notification(app, "New message", None)
+            show_system_notification(app, "New message", None, Some(id))
         } else {
             let content = if title.is_empty() {
                 body
@@ -824,7 +824,7 @@ fn apply_poll(
             } else {
                 format!("{title}\n{body}")
             };
-            show_system_notification(app, &source, Some(&content))
+            show_system_notification(app, &source, Some(&content), Some(id))
         };
     }
 }

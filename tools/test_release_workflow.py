@@ -282,7 +282,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
   def test_download_notification_uses_valid_quoted_format_string(self) -> None:
     main = read_orchestration_sources(ROOT)
     self.assertIn(r'let message = format!("Downloaded \"{filename}\"");', main)
-    self.assertIn('show_system_notification(webview.app_handle(), "Tauridium", Some(&message))', main)
+    self.assertIn('show_system_notification(webview.app_handle(), "Tauridium", Some(&message), None)', main)
     self.assertIn('.and_then(Path::file_name)', main)
     self.assertNotIn('format!("Downloaded "{}""', main)
 
