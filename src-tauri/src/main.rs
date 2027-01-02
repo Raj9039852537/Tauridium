@@ -2892,6 +2892,8 @@ fn main() {
                             let _ = app.emit("open-settings", ());
                         }
                         "open-downloads" => {
+                            let state = app.state::<AppState>();
+                            hide_service_webviews(app, &state);
                             show_main(app);
                             let _ = app.emit_to(
                                 tauri::EventTarget::webview("main"),
@@ -2910,12 +2912,6 @@ fn main() {
                             hide_service_webviews(app, &state);
                             show_main(app);
                             let _ = app.emit("open-add-workspace", ());
-                        }
-                        "open-downloads" => {
-                            let state = app.state::<AppState>();
-                            hide_service_webviews(app, &state);
-                            show_main(app);
-                            let _ = app.emit("open-downloads", ());
                         }
                         "hide-element" => {
                             let _ = app.emit("hide-element", ());
